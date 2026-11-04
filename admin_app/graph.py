@@ -1,4 +1,4 @@
-"""LangGraph state, worker execution, and supervisor workflow."""
+"""LangGraph state, specialist execution, and supervisor workflow."""
 
 import json
 import time
@@ -8,13 +8,33 @@ from groq import Groq
 from langgraph.graph import END, START, StateGraph
 
 from .schemas import (
-    EXPENSE_TOOLS_SCHEMA,
-    ONBOARDING_TOOLS_SCHEMA,
-    SCHEDULING_TOOLS_SCHEMA,
-    TRAVEL_VISA_TOOLS_SCHEMA,
+    EMAIL_TASK_TOOLS_SCHEMA,
+    MEETING_TOOLS_SCHEMA,
+    STEERCO_TOOLS_SCHEMA,
+    TRAVEL_TOOLS_SCHEMA,
 )
 from .state import build_ambient_context, get_current_state
 from .tools import TOOL_FUNCTIONS
+
+
+SPECIALIST_AGENTS = {
+    "meeting_invite_agent": (
+        "Meeting invite agent",
+        "Schedules meetings, resolves attendees, checks calendar conflicts, and sends calendar invites.",
+    ),
+    "travel_agent": (
+        "Travel agent",
+        "Plans business travel, coordinates with relevant destination contacts, and prepares visa and approval details.",
+    ),
+    "steerco_documents_agent": (
+        "SteerCo documents agent",
+        "Finds the authoritative source for a topic, retrieves the latest document versions, and shares them.",
+    ),
+    "email_task_manager_agent": (
+        "Email and task manager agent",
+        "Prepares the daily briefing with schedule, important emails, tasks, missed follow-ups, and action items.",
+    ),
+}
 
 
 class AdminGraphState(TypedDict):
@@ -26,6 +46,7 @@ class AdminGraphState(TypedDict):
     routing_reason: str
     final_summary: str
 
+
 def execute_worker_node(
     agent_name: str,
     system_instructions: str,
@@ -34,18 +55,15 @@ def execute_worker_node(
     client: Groq,
     model_id: str,
 ) -> dict:
-    """Runs a specialized domain worker agent with its strict subset of tools."""
-    t0 = time.perf_counter()
-    ambient = build_ambient_context()
-    prior_reports = json.dumps(state.get("agent_reports", []), indent=2)
-
+    """Run a domain specialist with its strict subset of workspace tools."""
+    started_at = time.perf_counter()
     messages = [
         {
             "role": "system",
             "content": (
                 f"{system_instructions}\n\n"
-                f"=== AMBIENT ENTERPRISE CONTEXT (USE THIS FOR IMPLICIT/UNSAID DETAILS) ===\n{ambient}\n\n"
-                f"=== COMPLETED WORK FROM OTHER AGENTS SO FAR ===\n{prior_reports}"
+                f"=== AMBIENT ENTERPRISE CONTEXT ===\n{build_ambient_context()}\n\n"
+                f"=== COMPLETED WORK ===\n{json.dumps(state.get('agent_reports', []), indent=2)}"
             ),
         },
         {"role": "user", "content": state["user_request"]},
@@ -53,89 +71,83 @@ def execute_worker_node(
 
     summary_text = ""
     for _ in range(6):
-        resp = client.chat.completions.create(
+        response = client.chat.completions.create(
             model=model_id,
             messages=messages,
             tools=tools_schema,
             tool_choice="auto",
             temperature=0.1,
         )
-        msg = resp.choices[0].message
-        messages.append(msg)
+        message = response.choices[0].message
+        messages.append(message)
 
-        if not msg.tool_calls:
-            summary_text = msg.content or f"{agent_name} completed all tool actions."
+        if not message.tool_calls:
+            summary_text = message.content or f"{agent_name} completed all tool actions."
             break
 
-        for tc in msg.tool_calls:
-            fn_name = tc.function.name
-            fn_args = json.loads(tc.function.arguments)
-            t_call_start = time.perf_counter()
+        for tool_call in message.tool_calls:
+            function_name = tool_call.function.name
+            arguments = json.loads(tool_call.function.arguments)
+            call_started_at = time.perf_counter()
+            function = TOOL_FUNCTIONS.get(function_name)
+            if function is None:
+                tool_output = {"error": f"Unknown tool '{function_name}'."}
+            else:
+                tool_output = function(**arguments)
+            call_ms = round((time.perf_counter() - call_started_at) * 1000, 1)
 
-            fn = TOOL_FUNCTIONS.get(fn_name)
-            fn_out = fn(**fn_args) if fn else {"error": f"Unknown tool {fn_name}"}
-            call_ms = round((time.perf_counter() - t_call_start) * 1000, 1)
+            current_state = get_current_state()
+            current_state["tool_logs"].append({
+                "step": len(current_state["tool_logs"]) + 1,
+                "agent": agent_name,
+                "tool": function_name,
+                "args": arguments,
+                "output": tool_output,
+                "latency_ms": call_ms,
+            })
+            messages.append({
+                "tool_call_id": tool_call.id,
+                "role": "tool",
+                "name": function_name,
+                "content": json.dumps(tool_output),
+            })
 
-            get_current_state().tool_logs.append(
-                {
-                    "step": len(get_current_state().tool_logs) + 1,
-                    "agent": agent_name,
-                    "tool": fn_name,
-                    "args": fn_args,
-                    "output": fn_out,
-                    "latency_ms": call_ms,
-                }
-            )
-
-            messages.append(
-                {
-                    "tool_call_id": tc.id,
-                    "role": "tool",
-                    "name": fn_name,
-                    "content": json.dumps(fn_out),
-                }
-            )
-
-    elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
-    updated_completed = list(state.get("completed_agents", [])) + [agent_name]
-    updated_reports = list(state.get("agent_reports", [])) + [
-        {"agent": agent_name, "summary": summary_text, "latency_ms": elapsed_ms}
-    ]
-
+    elapsed_ms = round((time.perf_counter() - started_at) * 1000, 1)
     return {
         "ambient_context": build_ambient_context(),
-        "completed_agents": updated_completed,
-        "agent_reports": updated_reports,
+        "completed_agents": list(state.get("completed_agents", [])) + [agent_name],
+        "agent_reports": list(state.get("agent_reports", [])) + [
+            {"agent": agent_name, "summary": summary_text, "latency_ms": elapsed_ms}
+        ],
     }
 
+
 def build_admin_langgraph(client: Groq, model_id: str):
-    """Constructs and compiles the LangGraph Supervisor + 4 Worker StateGraph."""
+    """Construct the supervisor and four requested specialist agents."""
 
     def orchestrator_node(state: AdminGraphState) -> dict:
-        t0 = time.perf_counter()
+        started_at = time.perf_counter()
         completed = state.get("completed_agents", [])
         reports = state.get("agent_reports", [])
-
+        choices = " | ".join((*SPECIALIST_AGENTS.keys(), "FINISH"))
         router_prompt = f"""
-        You are the LangGraph Supervisor Orchestrator for an Enterprise Admin AI system.
-        Inspect the USER REQUEST and determine the next specialist worker agent to invoke.
+You are the supervisor for a company operations assistant. Route the user's request to one
+specialist at a time. Available specialists:
+{json.dumps(SPECIALIST_AGENTS, indent=2)}
+FINISH is allowed only after every relevant specialist has completed its work.
 
-        AVAILABLE SPECIALIST AGENTS:
-        1. "onboarding_agent" -> Offer letters, provisioning corporate emails, software licenses, IT/VPN/YubiKey keys.
-        2. "travel_visa_agent" -> Visa policy evaluation, business travel budget checks, visa/travel approval packets.
-        3. "expense_agent" -> Expense receipts, vendor invoices, Purchase Order (PO) matching, anomaly triage.
-        4. "scheduling_agent" -> Calendar meetings, cross-timezone slot finding, group/all-hands invites, single-paragraph agendas.
-        5. "FINISH" -> Select FINISH when all parts of the user's request have been handled by the completed agents.
-
-        ORDERING RULE:
-        - If the request involves BOTH onboarding a new employee AND scheduling a meeting that includes them (or 'all employees'), you MUST route to "onboarding_agent" FIRST before "scheduling_agent".
-        - Never repeat an agent that is already listed in COMPLETED_AGENTS: {completed}.
-
-        Return ONLY a JSON object with keys:
-        {{"next_agent": "<one of: onboarding_agent | travel_visa_agent | expense_agent | scheduling_agent | FINISH>", "reasoning": "<1 sentence why>"}}
-        """
-
-        resp = client.chat.completions.create(
+Routing rules:
+- Meeting invitations, calendar scheduling, or attendee coordination -> meeting_invite_agent.
+- Trips, destinations, travel itineraries, or travel contact coordination -> travel_agent.
+- SteerCo reports, decks, documents, or requests for the latest material on a topic -> steerco_documents_agent.
+- Morning/daily briefings, inbox triage, task lists, follow-ups, or action-item summaries -> email_task_manager_agent.
+- A request may require multiple specialists; never skip a clearly relevant domain.
+- Never repeat an agent listed in COMPLETED_AGENTS: {completed}.
+- When a request combines trip planning and meetings with destination contacts, route travel_agent first.
+- Do not route unrelated onboarding, expense, or invoice work to these specialists.
+Return only JSON: {{"next_agent":"one of {choices}","reasoning":"one sentence"}}.
+"""
+        response = client.chat.completions.create(
             model=model_id,
             messages=[
                 {"role": "system", "content": router_prompt},
@@ -151,80 +163,93 @@ def build_admin_langgraph(client: Groq, model_id: str):
             response_format={"type": "json_object"},
             temperature=0.0,
         )
-
-        decision = json.loads(resp.choices[0].message.content)
-        next_ag = decision.get("next_agent", "FINISH")
+        decision = json.loads(response.choices[0].message.content)
+        next_agent = decision.get("next_agent", "FINISH")
         reason = decision.get("reasoning", "Routing determined by supervisor.")
+        if next_agent not in SPECIALIST_AGENTS and next_agent != "FINISH":
+            raise ValueError(f"Supervisor selected an unsupported agent: {next_agent}")
+        if next_agent in completed:
+            next_agent = "FINISH"
+            reason = "All relevant specialist agents have completed execution."
 
-        # Guard against repeating an already completed worker
-        if next_ag in completed and next_ag != "FINISH":
-            next_ag = "FINISH"
-            reason = "All required domain agents have completed execution."
+        current_state = get_current_state()
+        current_state["routing_trace"].append({
+            "hop": len(current_state["routing_trace"]) + 1,
+            "from": "orchestrator",
+            "to": next_agent,
+            "reasoning": reason,
+            "latency_ms": round((time.perf_counter() - started_at) * 1000, 1),
+        })
+        return {"next_agent": next_agent, "routing_reason": reason}
 
-        elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
-        get_current_state().routing_trace.append(
-            {
-                "hop": len(get_current_state().routing_trace) + 1,
-                "from": "orchestrator",
-                "to": next_ag,
-                "reasoning": reason,
-                "latency_ms": elapsed_ms,
-            }
+    def meeting_invite_agent_node(state: AdminGraphState) -> dict:
+        instructions = f"""
+You are the Meeting Invite Agent. Work only on meeting scheduling and calendar invites.
+Resolve group attendees, use each person's timezone and pre-scheduled calendar blocks, and book the
+earliest conflict-free slot on the requested date within everyone's local work hours. Default duration
+is 30 minutes. Use the ambient context for today's date and other implicit details. Draft a concise,
+relevant agenda when none is supplied, and include each attendee's local meeting time in the invitation.
+Call get_participant_profiles, find_optimal_meeting_slots, book_calendar_meeting, and
+send_calendar_email_invite in that order. If no slot is available, explain that without inventing one.
+"""
+        return execute_worker_node(
+            "meeting_invite_agent", instructions, MEETING_TOOLS_SCHEMA, state, client, model_id
         )
-        return {"next_agent": next_ag, "routing_reason": reason}
 
-    def onboarding_agent_node(state: AdminGraphState) -> dict:
-        prompt = """
-        You are the Onboarding & IT Provisioning Agent.
-        - Focus ONLY on onboarding logistics in the user prompt (ignore travel, expenses, or meeting scheduling).
-        - If citizenship, department, manager, or start_date are not explicitly stated, infer sensible defaults from the Ambient Enterprise Context (e.g. start_date='2026-10-26', manager='Alice Carter', department='Engineering').
-        - Execute `send_offer_letter` FIRST, then `provision_software_licenses`, then `generate_it_support_keys`.
-        """
-        return execute_worker_node("onboarding_agent", prompt, ONBOARDING_TOOLS_SCHEMA, state, client, model_id)
+    def travel_agent_node(state: AdminGraphState) -> dict:
+        instructions = """
+You are the Travel Agent. Focus only on the user's business trip, destination contacts, itinerary,
+visa requirements, and travel approval. Resolve the traveler from the directory. Create an itinerary
+and contact coordination requests first. The workspace records a simulated itinerary-ready email to
+the traveler; it does not deliver email externally. Never claim that airfare or lodging has been booked,
+or that destination-contact emails were sent: that outreach is drafted for review. If no return date
+is stated, use the departure date for a day trip and explicitly note that assumption. If no travel
+estimate is given, do not invent one; explain that cost is needed for a budget decision. Check visa
+requirements using the employee's actual citizenship. Submit an approval packet only when the user
+provides an estimated cost. Include destination, dates, host/contact requests, office details, visa
+documents, and any assumptions in your report.
+"""
+        return execute_worker_node(
+            "travel_agent", instructions, TRAVEL_TOOLS_SCHEMA, state, client, model_id
+        )
 
-    def travel_visa_agent_node(state: AdminGraphState) -> dict:
-        prompt = """
-        You are the Visa & Corporate Travel Approval Agent.
-        - Focus ONLY on travel and visa approval tasks in the user prompt.
-        - Use the Ambient Enterprise Context to automatically infer the employee's citizenship and manager if not explicitly stated in the prompt.
-        - Call `evaluate_visa_and_travel_policy` first, and then call `submit_travel_and_visa_approval` to issue the packet and route it to their manager/VP.
-        """
-        return execute_worker_node("travel_visa_agent", prompt, TRAVEL_VISA_TOOLS_SCHEMA, state, client, model_id)
+    def steerco_documents_agent_node(state: AdminGraphState) -> dict:
+        instructions = """
+You are the SteerCo Documents Agent. Identify the specific topic, search the seeded document catalog,
+and share the latest matching version(s), including source, title, version, date, and link. Never
+claim a document was found if the search returns no matches. When the user asks to share or provide
+the material, call share_steerco_documents with the IDs returned by the search.
+"""
+        return execute_worker_node(
+            "steerco_documents_agent", instructions, STEERCO_TOOLS_SCHEMA, state, client, model_id
+        )
 
-    def expense_agent_node(state: AdminGraphState) -> dict:
-        prompt = """
-        You are the Expense & Invoice Triage Agent.
-        - Focus ONLY on auditing expense receipts or vendor invoices mentioned in the user prompt.
-        - For EVERY expense or invoice item mentioned, call `audit_expense_or_invoice` and then immediately record the outcome with `log_reconciliation_decision`.
-        - If a vendor matches an active Purchase Order in the Ambient Context (or if no PO is provided), pass the relevant `po_number` (or empty string `""`).
-        """
-        return execute_worker_node("expense_agent", prompt, EXPENSE_TOOLS_SCHEMA, state, client, model_id)
-
-    def scheduling_agent_node(state: AdminGraphState) -> dict:
-        prompt = """
-        You are the Meeting Coordination & Scheduling Agent.
-        - Focus ONLY on scheduling meetings and sending calendar email invites.
-        - UNSAID / IMPLICIT CONTEXT RULES:
-          * If the user says 'all employees', 'everyone', or 'the team', pass `['all']` or read the full roster from the Ambient Enterprise Context.
-          * If meeting duration is not stated, default to `30` minutes.
-          * If meeting date is not stated or says 'today', use `'2026-10-26'`. If 'tomorrow', use `'2026-10-27'`.
-          * If rough agenda notes are brief or unstated, synthesize a polished, executive SINGLE-PARAGRAPH agenda summary based on the meeting purpose and attendees' roles.
-        - Call `get_participant_profiles`, then `find_optimal_meeting_slots`, pick the earliest conflict-free slot, call `book_calendar_meeting`, and finally call `send_calendar_email_invite`.
-        """
-        return execute_worker_node("scheduling_agent", prompt, SCHEDULING_TOOLS_SCHEMA, state, client, model_id)
+    def email_task_manager_agent_node(state: AdminGraphState) -> dict:
+        instructions = """
+You are the Email and Task Manager Agent. Generate the requested morning/daily briefing from workspace
+data. Include the user's schedule, important or unread emails and their actions, pending tasks, missed
+follow-ups, and a prioritized action list. Distinguish overdue items from items due today; do not
+silently omit empty sections. Do not mark messages or tasks complete.
+"""
+        return execute_worker_node(
+            "email_task_manager_agent", instructions, EMAIL_TASK_TOOLS_SCHEMA, state, client, model_id
+        )
 
     def synthesizer_node(state: AdminGraphState) -> dict:
-        t0 = time.perf_counter()
+        started_at = time.perf_counter()
         reports = json.dumps(state.get("agent_reports", []), indent=2)
-        resp = client.chat.completions.create(
+        response = client.chat.completions.create(
             model=model_id,
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "You are the Executive Synthesizer Node. Combine the completed reports from all specialist "
-                        "agents into a concise, executive-ready confirmation summary highlighting exact IDs, "
-                        "time slots, policy verdicts, and actions taken."
+                        "Combine completed specialist reports into a concise, executive-ready confirmation. "
+                        "Preserve exact dates, document versions and links, itinerary assumptions, approval "
+                        "status, action items, and distinguish recorded drafts from messages actually sent. "
+                        "Use standard Markdown headings and short bullet lists for scannable sections. "
+                        "Use bold sparingly for labels, never add decorative symbols, repeated punctuation, "
+                        "or raw markup artifacts, and keep the language clear, professional, and concise."
                     ),
                 },
                 {
@@ -234,43 +259,36 @@ def build_admin_langgraph(client: Groq, model_id: str):
             ],
             temperature=0.2,
         )
-        elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
-        get_current_state().routing_trace.append(
-            {
-                "hop": len(get_current_state().routing_trace) + 1,
-                "from": "synthesizer",
-                "to": "END",
-                "reasoning": "Synthesized final cross-agent executive report.",
-                "latency_ms": elapsed_ms,
-            }
-        )
-        return {"final_summary": resp.choices[0].message.content}
+        current_state = get_current_state()
+        current_state["routing_trace"].append({
+            "hop": len(current_state["routing_trace"]) + 1,
+            "from": "synthesizer",
+            "to": "END",
+            "reasoning": "Synthesized the completed specialist reports.",
+            "latency_ms": round((time.perf_counter() - started_at) * 1000, 1),
+        })
+        return {"final_summary": response.choices[0].message.content}
 
-    # Assemble LangGraph StateGraph
     builder = StateGraph(AdminGraphState)
     builder.add_node("orchestrator", orchestrator_node)
-    builder.add_node("onboarding_agent", onboarding_agent_node)
-    builder.add_node("travel_visa_agent", travel_visa_agent_node)
-    builder.add_node("expense_agent", expense_agent_node)
-    builder.add_node("scheduling_agent", scheduling_agent_node)
+    builder.add_node("meeting_invite_agent", meeting_invite_agent_node)
+    builder.add_node("travel_agent", travel_agent_node)
+    builder.add_node("steerco_documents_agent", steerco_documents_agent_node)
+    builder.add_node("email_task_manager_agent", email_task_manager_agent_node)
     builder.add_node("synthesizer", synthesizer_node)
-
     builder.add_edge(START, "orchestrator")
     builder.add_conditional_edges(
         "orchestrator",
         lambda state: state["next_agent"],
         {
-            "onboarding_agent": "onboarding_agent",
-            "travel_visa_agent": "travel_visa_agent",
-            "expense_agent": "expense_agent",
-            "scheduling_agent": "scheduling_agent",
+            "meeting_invite_agent": "meeting_invite_agent",
+            "travel_agent": "travel_agent",
+            "steerco_documents_agent": "steerco_documents_agent",
+            "email_task_manager_agent": "email_task_manager_agent",
             "FINISH": "synthesizer",
         },
     )
-    builder.add_edge("onboarding_agent", "orchestrator")
-    builder.add_edge("travel_visa_agent", "orchestrator")
-    builder.add_edge("expense_agent", "orchestrator")
-    builder.add_edge("scheduling_agent", "orchestrator")
+    for agent_name in SPECIALIST_AGENTS:
+        builder.add_edge(agent_name, "orchestrator")
     builder.add_edge("synthesizer", END)
-
     return builder.compile()

@@ -1,12 +1,12 @@
 """Function-calling schemas grouped by domain agent."""
 
 
-SCHEDULING_TOOLS_SCHEMA = [
+MEETING_TOOLS_SCHEMA = [
     {
         "type": "function",
         "function": {
             "name": "get_participant_profiles",
-            "description": "Looks up employee profiles. Supports specific names OR group aliases like ['all'], ['all employees'], ['engineering'].",
+            "description": "Looks up employee profiles by name or group aliases such as all employees or engineering.",
             "parameters": {
                 "type": "object",
                 "properties": {"names": {"type": "array", "items": {"type": "string"}}},
@@ -18,13 +18,13 @@ SCHEDULING_TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "find_optimal_meeting_slots",
-            "description": "Finds conflict-free time slots across all participants' time zones. Supports ['all'] or specific names.",
+            "description": "Finds conflict-free meeting slots within participants' local work hours.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "participant_names": {"type": "array", "items": {"type": "string"}},
-                    "date_str": {"type": "string", "description": "YYYY-MM-DD (default 2026-10-26)"},
-                    "duration_minutes": {"type": "integer", "description": "Default 30"},
+                    "date_str": {"type": "string", "description": "YYYY-MM-DD"},
+                    "duration_minutes": {"type": "integer"},
                 },
                 "required": ["participant_names", "date_str", "duration_minutes"],
             },
@@ -34,7 +34,7 @@ SCHEDULING_TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "book_calendar_meeting",
-            "description": "Books the meeting on the calendar and returns event details and video link.",
+            "description": "Books the meeting in the workspace calendar and returns event details and a meeting link.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -44,7 +44,13 @@ SCHEDULING_TOOLS_SCHEMA = [
                     "attendee_emails": {"type": "array", "items": {"type": "string"}},
                     "agenda_summary_paragraph": {"type": "string"},
                 },
-                "required": ["title", "start_time_utc", "duration_minutes", "attendee_emails", "agenda_summary_paragraph"],
+                "required": [
+                    "title",
+                    "start_time_utc",
+                    "duration_minutes",
+                    "attendee_emails",
+                    "agenda_summary_paragraph",
+                ],
             },
         },
     },
@@ -52,7 +58,7 @@ SCHEDULING_TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "send_calendar_email_invite",
-            "description": "Dispatches the email invite with local time breakdown and single-paragraph agenda.",
+            "description": "Sends and records a calendar invitation for the booked meeting.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -63,75 +69,52 @@ SCHEDULING_TOOLS_SCHEMA = [
                     "meeting_link": {"type": "string"},
                     "single_paragraph_agenda": {"type": "string"},
                 },
-                "required": ["attendee_emails", "subject", "start_time_utc", "local_time_breakdown", "meeting_link", "single_paragraph_agenda"],
+                "required": [
+                    "attendee_emails",
+                    "subject",
+                    "start_time_utc",
+                    "local_time_breakdown",
+                    "meeting_link",
+                    "single_paragraph_agenda",
+                ],
             },
         },
     },
 ]
 
-ONBOARDING_TOOLS_SCHEMA = [
+TRAVEL_TOOLS_SCHEMA = [
     {
         "type": "function",
         "function": {
-            "name": "send_offer_letter",
-            "description": "Dispatches an offer letter and adds the new hire to the company directory.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "candidate_name": {"type": "string"},
-                    "candidate_email": {"type": "string"},
-                    "role_title": {"type": "string"},
-                    "department": {"type": "string"},
-                    "start_date": {"type": "string"},
-                    "timezone": {"type": "string"},
-                    "citizenship": {"type": "string"},
-                    "manager_name": {"type": "string"},
-                },
-                "required": ["candidate_name", "candidate_email", "role_title", "department", "start_date", "timezone", "citizenship", "manager_name"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "provision_software_licenses",
-            "description": "Provisions SaaS licenses for the new employee.",
+            "name": "prepare_travel_itinerary",
+            "description": (
+                "Builds a draft business trip itinerary using destination office information, "
+                "coordinates with relevant local contacts by recording outreach requests, and includes local recommendations."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "employee_name": {"type": "string"},
-                    "corporate_email": {"type": "string"},
-                    "role_title": {"type": "string"},
-                    "requested_tools": {"type": "array", "items": {"type": "string"}},
+                    "destination_city": {"type": "string"},
+                    "departure_date": {"type": "string", "description": "YYYY-MM-DD"},
+                    "return_date": {"type": "string", "description": "YYYY-MM-DD"},
+                    "trip_purpose": {"type": "string"},
                 },
-                "required": ["employee_name", "corporate_email", "role_title", "requested_tools"],
+                "required": [
+                    "employee_name",
+                    "destination_city",
+                    "departure_date",
+                    "return_date",
+                    "trip_purpose",
+                ],
             },
         },
     },
-    {
-        "type": "function",
-        "function": {
-            "name": "generate_it_support_keys",
-            "description": "Generates temporary SSO keys, VPN tokens, and hardware tickets.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "employee_name": {"type": "string"},
-                    "corporate_email": {"type": "string"},
-                    "hardware_profile": {"type": "string"},
-                },
-                "required": ["employee_name", "corporate_email", "hardware_profile"],
-            },
-        },
-    },
-]
-
-TRAVEL_VISA_TOOLS_SCHEMA = [
     {
         "type": "function",
         "function": {
             "name": "evaluate_visa_and_travel_policy",
-            "description": "Evaluates visa requirements based on employee citizenship and checks travel budget policy.",
+            "description": "Checks visa requirements and travel budget policy using the employee directory.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -139,9 +122,14 @@ TRAVEL_VISA_TOOLS_SCHEMA = [
                     "destination_country": {"type": "string"},
                     "trip_purpose": {"type": "string"},
                     "departure_date": {"type": "string"},
-                    "estimated_cost_usd": {"type": "number"},
+                    "estimated_cost_usd": {"type": "number", "description": "Optional estimate; omit if unknown"},
                 },
-                "required": ["employee_name", "destination_country", "trip_purpose", "departure_date", "estimated_cost_usd"],
+                "required": [
+                    "employee_name",
+                    "destination_country",
+                    "trip_purpose",
+                    "departure_date",
+                ],
             },
         },
     },
@@ -149,7 +137,7 @@ TRAVEL_VISA_TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "submit_travel_and_visa_approval",
-            "description": "Generates the visa documentation packet and routes travel request to the approver.",
+            "description": "Creates the travel and visa approval packet and routes it to the employee's approver.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -177,42 +165,52 @@ TRAVEL_VISA_TOOLS_SCHEMA = [
     },
 ]
 
-EXPENSE_TOOLS_SCHEMA = [
+STEERCO_TOOLS_SCHEMA = [
     {
         "type": "function",
         "function": {
-            "name": "audit_expense_or_invoice",
-            "description": "Audits an expense receipt or vendor invoice against policy caps and active Purchase Orders (POs).",
+            "name": "search_steerco_documents",
+            "description": (
+                "Searches the SteerCo document catalog by topic, chooses the latest matching version, "
+                "and returns the authoritative source and document link."
+            ),
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "submitter_or_vendor": {"type": "string"},
-                    "category": {"type": "string"},
-                    "amount_usd": {"type": "number"},
-                    "description": {"type": "string"},
-                    "po_number": {"type": "string", "description": "Optional PO number like PO-2026-101, or empty string if none"},
-                },
-                "required": ["submitter_or_vendor", "category", "amount_usd", "description", "po_number"],
+                "properties": {"topic": {"type": "string"}},
+                "required": ["topic"],
             },
         },
     },
     {
         "type": "function",
         "function": {
-            "name": "log_reconciliation_decision",
-            "description": "Logs the official expense/invoice triage decision into the finance ledger.",
+            "name": "share_steerco_documents",
+            "description": "Records the latest matching SteerCo document links shared with the requester or named recipient.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "submitter_or_vendor": {"type": "string"},
-                    "category": {"type": "string"},
-                    "amount_usd": {"type": "number"},
-                    "audit_verdict": {"type": "string"},
-                    "anomaly_flags": {"type": "array", "items": {"type": "string"}},
-                    "po_number": {"type": "string"},
-                    "reconciliation_notes": {"type": "string"},
+                    "document_ids": {"type": "array", "items": {"type": "string"}},
+                    "recipient": {"type": "string"},
                 },
-                "required": ["submitter_or_vendor", "category", "amount_usd", "audit_verdict", "anomaly_flags", "po_number", "reconciliation_notes"],
+                "required": ["document_ids", "recipient"],
+            },
+        },
+    },
+]
+
+EMAIL_TASK_TOOLS_SCHEMA = [
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_daily_briefing",
+            "description": (
+                "Builds and stores a daily morning briefing containing today's schedule, important emails, "
+                "pending tasks, missed follow-ups, and prioritized action items."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"briefing_date": {"type": "string", "description": "YYYY-MM-DD"}},
+                "required": ["briefing_date"],
             },
         },
     },

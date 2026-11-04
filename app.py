@@ -22,7 +22,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Enterprise Admin AI", version="1.0.0")
+app = FastAPI(title="AdminHelp Operations Intelligence", version="2.0.0")
 FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
 SESSION_STATES: dict[str, dict] = {}
 SESSION_LOCKS: dict[str, RLock] = {}
@@ -31,7 +31,7 @@ SESSIONS_LOCK = Lock()
 
 class WorkflowRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
-    model_id: str = "openai/gpt-oss-120b"
+    model_id: str = "openai/gpt-oss-20b"
     api_key: str | None = None
 
 
