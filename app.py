@@ -14,6 +14,12 @@ from groq import Groq
 from pydantic import BaseModel, Field
 
 from admin_app.graph import AdminGraphState, build_admin_langgraph
+from admin_app.livekit_support import (
+    create_room_token,
+    dispatch_agent,
+    livekit_configuration,
+    publish_telemetry,
+)
 from admin_app.scenarios import DEMO_SCENARIOS
 from admin_app.state import bind_state, build_ambient_context, create_initial_state
 
@@ -33,6 +39,7 @@ class WorkflowRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     model_id: str = "openai/gpt-oss-20b"
     api_key: str | None = None
+    room_name: str | None = None
 
 
 def get_session_lock(session_id: str) -> RLock:
@@ -79,6 +86,23 @@ def reset_session(session_id: str) -> dict:
         return {"status": "reset"}
 
 
+@app.post("/api/session/{session_id}/voice-token")
+def voice_token(session_id: str) -> dict:
+    with get_session_lock(session_id):
+        get_session_state(session_id)
+    try:
+        url, api_key, api_secret = livekit_configuration()
+        token_data = create_room_token(session_id, url, api_key, api_secret)
+        dispatch_agent(token_data["room_name"], url, api_key, api_secret)
+        return token_data
+    except Exception as exc:
+        logger.exception("Could not start LiveKit voice session for %s", session_id)
+        raise HTTPException(
+            status_code=503,
+            detail=f"LiveKit voice session could not be started ({type(exc).__name__}).",
+        ) from exc
+
+
 @app.get("/api/scenarios")
 def scenarios() -> list[dict[str, str]]:
     return [{"name": name, "prompt": prompt} for name, prompt in DEMO_SCENARIOS.items()]
@@ -92,6 +116,9 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
     api_key = request.api_key or os.environ.get("GROQ_API_KEY", "")
     if not api_key:
         raise HTTPException(status_code=400, detail="Add a Groq API key in Settings or configure GROQ_API_KEY.")
+    expected_room_prefix = f"adminhelp-{session_id}-"
+    if request.room_name and not request.room_name.startswith(expected_room_prefix):
+        raise HTTPException(status_code=400, detail="The voice room does not match this workspace.")
 
     with get_session_lock(session_id):
         state = get_session_state(session_id)
@@ -112,7 +139,15 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
         try:
             with bind_state(state):
                 initial_state["ambient_context"] = build_ambient_context()
-                graph = build_admin_langgraph(Groq(api_key=api_key), request.model_id)
+                telemetry = None
+                if request.room_name:
+                    room_name = request.room_name
+                    telemetry = lambda packet: publish_telemetry(room_name, packet)
+                graph = build_admin_langgraph(
+                    Groq(api_key=api_key),
+                    request.model_id,
+                    emit_telemetry=telemetry,
+                )
                 for event in graph.stream(initial_state):
                     for node_update in event.values():
                         state["last_graph_state"].update(node_update)
