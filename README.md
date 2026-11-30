@@ -1,13 +1,13 @@
 # AdminHelp
 
-AdminHelp is a voice-first administrative assistant. A React ambient canvas connects to LiveKit; a Python LiveKit Agents worker uses Deepgram for speech recognition and synthesis, Groq for conversation, and the FastAPI/LangGraph workspace for meetings, travel, document retrieval, and briefings.
+AdminHelp is a voice-first administrative assistant. A React ambient canvas connects to LiveKit; a Python LiveKit Agents worker uses Deepgram for speech recognition and synthesis, Gemini for conversation, and the FastAPI/LangGraph workspace for meetings, travel, document retrieval, and briefings.
 
 ## Requirements
 
 - Python 3.10+
 - Node.js and npm
-- A Groq API key
-- A LiveKit project (URL, API key, and API secret)
+- A Gemini API key
+- Docker Desktop for local LiveKit, or a LiveKit project for cloud use
 - A Deepgram API key
 
 ## Configure and run
@@ -21,31 +21,52 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set `GROQ_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `DEEPGRAM_API_KEY` in `.env`. Keep these credentials on the server; do not put them in the frontend.
+Set `GEMINI_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `DEEPGRAM_API_KEY` in `.env`. Keep these credentials on the server; do not put them in the frontend.
 
-### Terminal 1 — FastAPI workspace API
+For local Docker development, use a local LiveKit server instead of LiveKit Cloud:
 
-```powershell
-python -m uvicorn app:app --reload
+```env
+LIVEKIT_URL=ws://127.0.0.1:7880
+LIVEKIT_API_KEY=devkey
+LIVEKIT_API_SECRET=<a local secret of at least 32 characters>
 ```
 
-### Terminal 2 — LiveKit voice worker
+The local API key and secret are only used by your local LiveKit server to sign
+tokens; they are not LiveKit Cloud credentials and are not rate-limited by
+LiveKit Cloud. The secret in `.env` must exactly match the secret passed to the
+Docker container. Gemini and Deepgram keys are still required because the
+current voice worker uses those services for the LLM, speech recognition, and
+speech synthesis.
+
+### Start the local stack
+
+This local setup is intended for a browser running on the same computer. It
+uses `127.0.0.1` for LiveKit's advertised WebRTC address, so it does not
+depend on a changing Wi-Fi IP. Start Docker Desktop, then run:
 
 ```powershell
-python voice_agent.py dev
+.\start_local.ps1
 ```
 
-The worker registers as `adminhelp-voice`. The API creates a room token and dispatches the worker when the browser starts a voice session.
+The script creates `adminhelp-livekit` once, reuses it on later runs, reads
+`LIVEKIT_API_SECRET` without modifying `.env`, and starts LiveKit, FastAPI, the
+voice worker, and Vite. It publishes signaling on port `7880`, WebRTC TCP on
+`7881`, and WebRTC UDP on `7882`.
 
-### Terminal 3 — React frontend
+Open `http://localhost:5173/`, allow microphone access, and select
+**Start Voice**. Stop the local stack with:
 
 ```powershell
-cd frontend
-npm install
-npm run dev
+.\stop_local.ps1
 ```
 
-Open the Vite URL printed in the terminal. Allow microphone access, then select **Start Voice**. Typed messages are sent to the same LiveKit room as voice. The browser receives transient specialist telemetry over the `agent_telemetry` data channel.
+If the worker enters a 16-attempt retry loop, check that the Docker
+container is running and that its `LIVEKIT_KEYS` secret exactly matches
+`LIVEKIT_API_SECRET` in `.env`. A `401 token signature is invalid` message
+indicates a credential mismatch. If the browser reports `Requested device not
+found`, enable microphone access or connect a microphone. The voice room can
+still start without an input device; the microphone will remain muted and
+typed commands will continue to work.
 
 ## Production build
 

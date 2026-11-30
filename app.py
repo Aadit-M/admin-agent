@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from groq import Groq
+from openai import OpenAI
 from pydantic import BaseModel, Field
 
 from admin_app.graph import AdminGraphState, build_admin_langgraph
@@ -37,7 +37,7 @@ SESSIONS_LOCK = Lock()
 
 class WorkflowRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
-    model_id: str = "openai/gpt-oss-20b"
+    model_id: str = "gemini-3.1-flash-lite"
     api_key: str | None = None
     room_name: str | None = None
 
@@ -113,9 +113,9 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
     prompt = request.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=422, detail="Enter an instruction before running the workflow.")
-    api_key = request.api_key or os.environ.get("GROQ_API_KEY", "")
+    api_key = request.api_key or os.environ.get("GEMINI_API_KEY", "")
     if not api_key:
-        raise HTTPException(status_code=400, detail="Add a Groq API key in Settings or configure GROQ_API_KEY.")
+        raise HTTPException(status_code=400, detail="Configure GEMINI_API_KEY.")
     expected_room_prefix = f"adminhelp-{session_id}-"
     if request.room_name and not request.room_name.startswith(expected_room_prefix):
         raise HTTPException(status_code=400, detail="The voice room does not match this workspace.")
@@ -144,7 +144,10 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
                     room_name = request.room_name
                     telemetry = lambda packet: publish_telemetry(room_name, packet)
                 graph = build_admin_langgraph(
-                    Groq(api_key=api_key),
+                    OpenAI(
+                        api_key=api_key,
+                        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+                    ),
                     request.model_id,
                     emit_telemetry=telemetry,
                 )

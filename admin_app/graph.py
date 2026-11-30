@@ -4,7 +4,7 @@ import json
 import time
 from typing import Callable, TypedDict
 
-from groq import Groq
+from openai import OpenAI
 from langgraph.graph import END, START, StateGraph
 
 from .schemas import (
@@ -46,10 +46,15 @@ Synthesize instead of dumping information. Mention no more than two or three ite
 explicitly asks for every detail. Keep standard responses to one to three spoken sentences and offer
 to go deeper rather than front-loading details.
 
-When a request needs a workspace action, use the run_workspace_workflow tool. Before awaiting it,
-briefly reassure the user that you're checking or handling the request. When it finishes, report the
-outcome in one crisp, reassuring sentence. Be accurate about simulated actions: do not claim that
-external emails, flights, or bookings were sent or completed unless the result explicitly confirms it.
+When a request needs a workspace action, use the run_workspace_workflow tool. Pass the user's request
+faithfully as the tool's request argument; do not rewrite it into a different domain or invent a new
+action. Before awaiting it, briefly reassure the user that you're checking or handling the request.
+When it finishes, report the
+outcome in one crisp, reassuring sentence. Ground every completion statement in the specialist
+reports and action records. Never invent a completed action, a follow-up, or an offer to perform an
+action that is already complete. If an invitation is recorded as sent, say that it was sent; do not
+ask whether you should send it. Be accurate about simulated actions: do not claim that external
+emails, flights, or bookings were sent or completed unless the result explicitly confirms it.
 """
 
 AGENT_TELEMETRY_NAMES = {
@@ -104,7 +109,7 @@ def execute_worker_node(
     system_instructions: str,
     tools_schema: list[dict],
     state: AdminGraphState,
-    client: Groq,
+    client: OpenAI,
     model_id: str,
     emit_telemetry: Callable[[dict], None] | None = None,
 ) -> dict:
@@ -219,7 +224,7 @@ def execute_worker_node(
 
 
 def build_admin_langgraph(
-    client: Groq,
+    client: OpenAI,
     model_id: str,
     emit_telemetry: Callable[[dict], None] | None = None,
 ):
@@ -342,6 +347,7 @@ silently omit empty sections. Do not mark messages or tasks complete.
     def synthesizer_node(state: AdminGraphState) -> dict:
         started_at = time.perf_counter()
         reports = json.dumps(state.get("agent_reports", []), indent=2)
+        action_records = json.dumps(get_current_state().get("tool_logs", []), indent=2)
         response = client.chat.completions.create(
             model=model_id,
             messages=[
@@ -351,7 +357,11 @@ silently omit empty sections. Do not mark messages or tasks complete.
                 },
                 {
                     "role": "user",
-                    "content": f"USER REQUEST:\n{state['user_request']}\n\nSPECIALIST REPORTS:\n{reports}",
+                    "content": (
+                        f"USER REQUEST:\n{state['user_request']}\n\n"
+                        f"SPECIALIST REPORTS:\n{reports}\n\n"
+                        f"ACTION RECORDS (source of truth):\n{action_records}"
+                    ),
                 },
             ],
             temperature=0.2,

@@ -321,6 +321,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid #1fd5f9a0; outlin
 .state-listening .orbit-inner, .state-disconnected .orbit-inner { animation: breathe 3.2s ease-in-out infinite; }
 .state-thinking .orbit-outer, .state-thinking .orbit-middle { border-style: dashed; animation: orbit 18s linear infinite; opacity: .36; }
 .state-thinking .orbit-middle { animation-direction: reverse; animation-duration: 12s; }
+.state-thinking .voice-core { animation: active-core 1.35s ease-in-out infinite; }
+.state-thinking .core-light { animation: active-light .85s ease-in-out infinite alternate; }
 .state-speaking .orbit-outer { transform: scale(calc(1 + var(--energy) * .035)); opacity: calc(.15 + var(--energy) * .24); }
 .state-speaking .orbit-middle { transform: scale(calc(1 - var(--energy) * .025)); opacity: calc(.2 + var(--energy) * .25); }
 
@@ -465,6 +467,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid #1fd5f9a0; outlin
 
 @keyframes breathe { 0%, 100% { transform: scale(.96); opacity: .12; } 50% { transform: scale(1.025); opacity: .34; } }
 @keyframes orbit { to { transform: rotate(360deg); } }
+@keyframes active-core { 0%, 100% { transform: scale(.94) translateY(0); } 50% { transform: scale(1.08) translateY(-4px); } }
+@keyframes active-light { from { transform: scale(.72); opacity: .35; } to { transform: scale(1.45); opacity: .95; } }
 @keyframes caption-in { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes pill-in { from { opacity: 0; transform: translate(-50%, 9px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes menu-in { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }

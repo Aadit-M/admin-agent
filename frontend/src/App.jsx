@@ -244,16 +244,22 @@ function App() {
     try {
       const credentials = await api(`/api/session/${sessionId}/voice-token`, { method: "POST" });
       await room.connect(credentials.url, credentials.token);
-      await room.localParticipant.setMicrophoneEnabled(true);
-      const localTrack = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
-      if (localTrack) {
-        audioMetersRef.current.set("microphone", watchAudio(localTrack, setAudioLevel));
+      let microphoneError = "";
+      try {
+        await room.localParticipant.setMicrophoneEnabled(true);
+        const localTrack = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track;
+        if (localTrack) {
+          audioMetersRef.current.set("microphone", watchAudio(localTrack, setAudioLevel));
+        }
+      } catch (microphoneRequestError) {
+        microphoneError = `Microphone unavailable. The voice session is connected, but typed commands are still available. ${microphoneRequestError.message}`;
       }
       const connectedAgent = [...room.remoteParticipants.values()].some((participant) => participant.isAgent);
       setAgentReady(connectedAgent);
-      setMicrophoneMuted(false);
+      setMicrophoneMuted(Boolean(microphoneError));
       setConnection("connected");
       setAgentState(connectedAgent ? "listening" : "connecting");
+      if (microphoneError) setError(microphoneError);
       if (!connectedAgent) {
         agentTimerRef.current = window.setTimeout(() => {
           if (!roomRef.current || roomRef.current !== room) return;
@@ -299,7 +305,7 @@ function App() {
         method: "POST",
         body: JSON.stringify({
           prompt: message,
-          model_id: "openai/gpt-oss-20b",
+          model_id: "gemini-3.1-flash-lite",
           ...(room && connection === "connected" ? { room_name: room.name } : {}),
         }),
       });

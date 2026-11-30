@@ -11,6 +11,15 @@ from livekit import api
 AGENT_NAME = "adminhelp-voice"
 
 
+def _server_api_url(url: str) -> str:
+    """Convert the participant WebSocket URL to the HTTP server API URL."""
+    if url.startswith("wss://"):
+        return f"https://{url[6:]}"
+    if url.startswith("ws://"):
+        return f"http://{url[5:]}"
+    return url
+
+
 def livekit_configuration() -> tuple[str, str, str]:
     url = os.environ.get("LIVEKIT_URL", "").strip()
     api_key = os.environ.get("LIVEKIT_API_KEY", "").strip()
@@ -42,7 +51,7 @@ def create_room_token(session_id: str, url: str, api_key: str, api_secret: str) 
 
 
 async def _dispatch_agent(room_name: str, url: str, api_key: str, api_secret: str) -> None:
-    client = api.LiveKitAPI(url, api_key, api_secret)
+    client = api.LiveKitAPI(_server_api_url(url), api_key, api_secret)
     try:
         await client.agent_dispatch.create_dispatch(
             api.CreateAgentDispatchRequest(agent_name=AGENT_NAME, room=room_name)
@@ -62,7 +71,7 @@ async def _publish_data(
     api_key: str,
     api_secret: str,
 ) -> None:
-    client = api.LiveKitAPI(url, api_key, api_secret)
+    client = api.LiveKitAPI(_server_api_url(url), api_key, api_secret)
     try:
         await client.room.send_data(
             api.SendDataRequest(
