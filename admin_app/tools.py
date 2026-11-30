@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from .state import CURRENT_DEMO_DATE, get_current_state
+from .state import CURRENT_DEMO_DATE, format_local_time, get_current_state
 
 
 def resolve_participant_list(names_or_groups: list[str]) -> list[str]:
@@ -62,10 +62,7 @@ def find_optimal_meeting_slots(
     keys = resolve_participant_list(participant_names)
     if not keys:
         return {"date": date_str, "resolved_participants": [], "matching_slots": []}
-    if not date_str or date_str.lower() in {"today", "now"}:
-        date_str = CURRENT_DEMO_DATE
-    elif date_str.lower() == "tomorrow":
-        date_str = "2026-11-03"
+    date_str = _resolve_date(date_str)
 
     directory = get_current_state()["directory"]
     duration_minutes = int(duration_minutes or 30)
@@ -392,10 +389,15 @@ def search_steerco_documents(topic: str) -> dict:
     latest_by_topic = {}
     for document in sorted(best_matches, key=lambda item: item["updated_at"], reverse=True):
         latest_by_topic.setdefault(document["topic"], document)
+    documents = [
+        {key: value for key, value in document.items() if key != "content"}
+        for document in latest_by_topic.values()
+    ]
+    remember_documents([document["document_id"] for document in documents])
     return {
         "topic": topic,
-        "documents": list(latest_by_topic.values()),
-        "source_count": len(latest_by_topic),
+        "documents": documents,
+        "source_count": len(documents),
     }
 
 
@@ -415,10 +417,14 @@ def share_steerco_documents(document_ids: list[str], recipient: str) -> dict:
         if latest not in latest_documents:
             latest_documents.append(latest)
 
+    remember_documents([document["document_id"] for document in latest_documents])
     share = {
         "share_id": f"DOC-{uuid.uuid4().hex[:8].upper()}",
         "recipient": recipient,
-        "documents": latest_documents,
+        "documents": [
+            {key: value for key, value in document.items() if key != "content"}
+            for document in latest_documents
+        ],
         "shared_at": datetime.now().isoformat(timespec="seconds"),
         "status": "SHARED",
     }
@@ -431,8 +437,10 @@ def generate_daily_briefing(briefing_date: str = CURRENT_DEMO_DATE) -> dict:
     datetime.strptime(briefing_date, "%Y-%m-%d")
     state = get_current_state()
     user_email = state["directory"][state["current_user"]]["email"]
+    user_timezone = state["directory"][state["current_user"]]["timezone"]
     schedule = [
-        event for event in state["calendar_events"]
+        {**event, "local_start": format_local_time(event["start_time_utc"], user_timezone)}
+        for event in state["calendar_events"]
         if event["start_time_utc"].startswith(briefing_date) and user_email in event["attendees"]
     ]
     important_emails = [
@@ -507,6 +515,185 @@ def generate_daily_briefing(briefing_date: str = CURRENT_DEMO_DATE) -> dict:
     return briefing
 
 
+def remember_documents(document_ids: list[str]) -> None:
+    """Track the documents most recently discussed so follow-ups can refer to them."""
+    state = get_current_state()
+    recent = [doc_id for doc_id in state.setdefault("recent_documents", []) if doc_id not in document_ids]
+    state["recent_documents"] = (recent + list(document_ids))[-5:]
+
+
+def _resolve_date(date_str: str) -> str:
+    if not date_str or date_str.strip().lower() in {"today", "now"}:
+        return CURRENT_DEMO_DATE
+    if date_str.strip().lower() == "tomorrow":
+        return (datetime.strptime(CURRENT_DEMO_DATE, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+    datetime.strptime(date_str, "%Y-%m-%d")
+    return date_str
+
+
+# ---------------------------------------------------------------------------
+# Read-only lookups used by the workspace assistant to answer questions.
+# ---------------------------------------------------------------------------
+
+def lookup_employees(query: str = "") -> dict:
+    """Return directory profiles matching a name, department, or role (all when empty)."""
+    directory = get_current_state()["directory"]
+    token = query.strip().lower()
+    if not token or token in {"all", "everyone", "all employees"}:
+        keys = list(directory)
+    else:
+        keys = [
+            key for key, emp in directory.items()
+            if token in key or token in emp["name"].lower() or token in emp["role"].lower()
+            or token in emp["department"].lower()
+        ] or resolve_participant_list([query])
+    return {
+        "query": query,
+        "match_count": len(keys),
+        "employees": [
+            {
+                "name": directory[key]["name"],
+                "role": directory[key]["role"],
+                "department": directory[key]["department"],
+                "email": directory[key]["email"],
+                "timezone": directory[key]["timezone"],
+                "work_hours_local": f"{directory[key]['work_hours'][0]}:00 - {directory[key]['work_hours'][1]}:00",
+                "citizenship": directory[key]["citizenship"],
+                "manager": directory[key]["manager"],
+            }
+            for key in keys
+        ],
+        "note": "" if keys else "No employee in the directory matches this query.",
+    }
+
+
+def get_calendar(date_str: str = CURRENT_DEMO_DATE, person: str = "") -> dict:
+    """Return calendar events for a date with readable local times."""
+    state = get_current_state()
+    directory = state["directory"]
+    date_str = _resolve_date(date_str)
+    keys = resolve_participant_list([person]) if person.strip() else [state["current_user"]]
+    if not keys:
+        return {"date": date_str, "events": [], "note": f"No employee matches '{person}'."}
+    emails = {directory[key]["email"] for key in keys}
+    viewer = directory[keys[0]]
+    events = []
+    for event in sorted(state["calendar_events"], key=lambda item: item["start_time_utc"]):
+        if not event["start_time_utc"].startswith(date_str) or not emails & set(event["attendees"]):
+            continue
+        end_utc = (
+            datetime.fromisoformat(event["start_time_utc"].replace("Z", "+00:00"))
+            + timedelta(minutes=int(event.get("duration_minutes") or 30))
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        events.append({
+            "title": event["title"],
+            "local_start": format_local_time(event["start_time_utc"], viewer["timezone"]),
+            "local_end": format_local_time(end_utc, viewer["timezone"]),
+            "duration_minutes": event.get("duration_minutes"),
+            "attendees": [
+                next((emp["name"] for emp in directory.values() if emp["email"] == email), email)
+                for email in event["attendees"]
+            ],
+            "agenda": event.get("agenda", ""),
+            "status": event.get("status", ""),
+        })
+    return {
+        "date": date_str,
+        "calendar_owner": [directory[key]["name"] for key in keys],
+        "times_shown_in": viewer["timezone"],
+        "events": events,
+        "note": "" if events else "No events are scheduled on this date.",
+    }
+
+
+def get_inbox(only_unread: bool = False) -> dict:
+    """Return the user's inbox items and the messages AdminHelp has recorded as sent."""
+    state = get_current_state()
+    inbox = [
+        email for email in state["important_emails"]
+        if not only_unread or email["status"] == "UNREAD"
+    ]
+    sent = [
+        {key: email.get(key) for key in ("email_id", "category", "to", "subject", "sent_at", "body")}
+        for email in state["sent_emails"]
+    ]
+    return {
+        "inbox": inbox,
+        "sent_by_adminhelp": sent,
+        "note": "These are workspace records; AdminHelp does not deliver email externally.",
+    }
+
+
+def get_tasks_and_follow_ups() -> dict:
+    """Return tasks (with overdue/due-today status) and follow-ups."""
+    state = get_current_state()
+    tasks = [
+        {
+            **task,
+            "timeliness": (
+                "OVERDUE" if task["due_date"] < CURRENT_DEMO_DATE else
+                "DUE_TODAY" if task["due_date"] == CURRENT_DEMO_DATE else
+                "UPCOMING"
+            ),
+        }
+        for task in state["tasks"]
+    ]
+    return {"today": CURRENT_DEMO_DATE, "tasks": tasks, "follow_ups": state["follow_ups"]}
+
+
+def get_travel_records() -> dict:
+    """Return travel itineraries, approvals, destination offices, and travel policy."""
+    state = get_current_state()
+    return {
+        "itineraries": state["travel_itineraries"],
+        "approval_requests": state["travel_visa_requests"],
+        "known_destination_offices": [
+            {"city": value["city"], "country": value["country"], "office": value["office"],
+             "contacts": value["contacts"]}
+            for value in state["travel_contacts"].values()
+        ],
+        "policies": state["corporate_policies"],
+        "note": "Itineraries are drafts; AdminHelp does not book flights or hotels.",
+    }
+
+
+def read_steerco_document(document: str) -> dict:
+    """Return the full content of a SteerCo document by ID, title, or topic."""
+    catalog = get_current_state()["document_catalog"]
+    query = document.strip().lower()
+    match = next((doc for doc in catalog if doc["document_id"].lower() == query), None)
+    if match is None:
+        match = next((doc for doc in catalog if doc["title"].lower() == query), None)
+    if match is None:
+        search = search_steerco_documents(document)
+        if not search["documents"]:
+            return {
+                "found": False,
+                "message": "No document matches that name or topic.",
+                "available_documents": [
+                    {"document_id": doc["document_id"], "title": doc["title"], "version": doc["version"]}
+                    for doc in catalog
+                ],
+            }
+        match = next(doc for doc in catalog if doc["document_id"] == search["documents"][0]["document_id"])
+    latest = max((doc for doc in catalog if doc["topic"] == match["topic"]), key=lambda doc: doc["updated_at"])
+    remember_documents([match["document_id"]])
+    return {
+        "found": True,
+        "document_id": match["document_id"],
+        "title": match["title"],
+        "version": match["version"],
+        "updated_at": match["updated_at"],
+        "source": match["source"],
+        "summary": match["summary"],
+        "content": match.get("content", {}),
+        "is_latest_version": latest["document_id"] == match["document_id"],
+        "latest_version": None if latest is match else {
+            "document_id": latest["document_id"], "title": latest["title"], "version": latest["version"],
+        },
+    }
+
+
 TOOL_FUNCTIONS = {
     "get_participant_profiles": get_participant_profiles,
     "find_optimal_meeting_slots": find_optimal_meeting_slots,
@@ -518,4 +705,10 @@ TOOL_FUNCTIONS = {
     "search_steerco_documents": search_steerco_documents,
     "share_steerco_documents": share_steerco_documents,
     "generate_daily_briefing": generate_daily_briefing,
+    "lookup_employees": lookup_employees,
+    "get_calendar": get_calendar,
+    "get_inbox": get_inbox,
+    "get_tasks_and_follow_ups": get_tasks_and_follow_ups,
+    "get_travel_records": get_travel_records,
+    "read_steerco_document": read_steerco_document,
 }

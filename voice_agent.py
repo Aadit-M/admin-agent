@@ -99,9 +99,9 @@ def build_workflow_acknowledgement(request: str) -> str:
         )
     else:
         phrases = (
-            "I'm on it. I'm working through that request now.",
-            f"I'm taking a look at {normalized[:80]} now.",
-            "I'm working through the details and I'll bring you the result shortly.",
+            "Let me check that for you.",
+            "One moment while I look into that.",
+            "Let me take a look.",
         )
     return phrases[sum(map(ord, lowered)) % len(phrases)]
 
@@ -121,24 +121,44 @@ class AdminHelpAssistant(Agent):
         super().__init__(instructions=VOICE_ASSISTANT_PROMPT)
 
     @function_tool()
-    async def run_workspace_workflow(self, context: RunContext, request: str) -> str:
-        """Run an administrative request using the workspace's specialist agents."""
+    async def run_workspace_workflow(
+        self, context: RunContext, request: str, conversation_context: str = ""
+    ) -> str:
+        """Look up or act on anything in the user's workspace: calendar, meetings, emails, tasks,
+        follow-ups, colleagues, SteerCo documents (finding, sharing, or explaining them), travel, and
+        company policy. Always use this instead of answering workspace questions from memory.
+
+        Args:
+            request: The user's request, in their own words.
+            conversation_context: Optional. What words like "this document", "that meeting", or "it"
+                refer to from earlier in the conversation. Leave empty if nothing needs resolving.
+        """
         await context.session.say(build_workflow_acknowledgement(request))
-        async with httpx.AsyncClient(base_url=BACKEND_URL, timeout=180) as client:
-            response = await client.post(
-                f"/api/session/{self.session_id}/run",
-                json={
-                    "prompt": request,
-                    "model_id": "gemini-3.1-flash-lite",
-                    "room_name": self.room_name,
-                },
+        payload = {
+            "prompt": request,
+            "model_id": "gemini-3.1-flash-lite",
+            "room_name": self.room_name,
+        }
+        if conversation_context.strip():
+            payload["context"] = conversation_context.strip()[:2000]
+        try:
+            async with httpx.AsyncClient(base_url=BACKEND_URL, timeout=240) as client:
+                response = await client.post(f"/api/session/{self.session_id}/run", json=payload)
+        except httpx.HTTPError as exc:
+            return (
+                "WORKSPACE UNAVAILABLE: the workspace service could not be reached "
+                f"({type(exc).__name__}). Tell the user plainly and suggest trying again shortly."
             )
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
         if not response.is_success:
-            detail = response.json().get("detail", "The workspace action failed.")
-            raise RuntimeError(detail)
-        summary = response.json().get("summary")
+            detail = body.get("detail") or "The workspace couldn't complete that request."
+            return f"WORKSPACE PROBLEM: {detail} Tell the user this plainly; do not claim anything was done."
+        summary = body.get("summary")
         if not summary:
-            raise RuntimeError("The workspace action completed without a spoken summary.")
+            return "WORKSPACE PROBLEM: the request ran but returned no answer. Ask the user to try again."
         return summary
 
 

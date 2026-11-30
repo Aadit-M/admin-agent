@@ -6,12 +6,25 @@ import WorkspaceDrawer, { WorkspaceMenu } from "./WorkspaceDrawer.jsx";
 let sessionInitialization;
 
 async function api(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.detail || "The request could not be completed.");
+  let response;
+  try {
+    response = await fetch(path, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...options.headers },
+    });
+  } catch {
+    throw new Error("I can't reach the AdminHelp server. Check that the backend is running.");
+  }
+  let payload = {};
+  try {
+    payload = await response.json();
+  } catch {
+    payload = {};
+  }
+  if (!response.ok) {
+    const detail = typeof payload.detail === "string" ? payload.detail : "";
+    throw new Error(detail || `The request could not be completed (status ${response.status}).`);
+  }
   return payload;
 }
 
@@ -436,7 +449,7 @@ function App() {
           <input
             ref={inputRef}
             aria-label="Send a message"
-            placeholder={workflowRunning ? "Working on your request…" : "Type a request or choose a workflow…"}
+            placeholder={workflowRunning ? "Working on your request…" : "Ask anything, or choose a workflow…"}
             value={text}
             onChange={(event) => {
               setText(event.target.value);

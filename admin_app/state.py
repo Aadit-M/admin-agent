@@ -2,7 +2,9 @@
 
 from contextvars import ContextVar, Token
 from contextlib import contextmanager
+from datetime import date, datetime, timedelta
 from typing import Iterator
+from zoneinfo import ZoneInfo
 
 
 CURRENT_DEMO_DATE = "2026-11-02"
@@ -110,6 +112,28 @@ def create_initial_state() -> dict:
                 "updated_at": "2026-11-01",
                 "url": "https://docs.company.com/steerco/global-strategy-ai-roadmap",
                 "summary": "Executive priorities, AI investment milestones, and November steering decisions.",
+                "content": {
+                    "purpose": "Sets the company's strategic priorities for Q4 2026 through Q2 2027 and records the SteerCo's November decisions on AI investment.",
+                    "key_points": [
+                        "Three priorities: expand AI-assisted operations, consolidate the platform onto one shared data layer, and grow the London and New York offices as regional hubs.",
+                        "AI investment is phased: a pilot phase through December 2026, then scale-up in Q1 2027 only if pilot targets are met.",
+                        "The pilot target is a 20 percent reduction in manual administrative effort across three internal workflows.",
+                    ],
+                    "decisions": [
+                        "Approved a Q4 AI pilot budget of 1.2 million US dollars, up from 0.9 million in the October draft.",
+                        "Deferred the decision on Q1 2027 scale-up funding until the AI roadmap funding review, owned by Alice Carter.",
+                        "Engineering (Alice Carter) owns AI platform delivery; People Ops (Priya Sharma) owns change management and training.",
+                    ],
+                    "risks": [
+                        "Hiring for two senior ML roles is behind plan and could delay the pilot.",
+                        "Data-governance sign-off is still pending for one of the three pilot workflows.",
+                    ],
+                    "next_steps": [
+                        "Alice Carter to bring revised Q1 2027 funding options to the next SteerCo check-in.",
+                        "Priya Sharma to publish the AI change-management and training plan by November 20, 2026.",
+                    ],
+                    "changes_from_previous_version": "Pilot budget raised from 0.9 to 1.2 million US dollars; added the people-ops change-management workstream; moved the scale-up decision to a separate funding review.",
+                },
             },
             {
                 "document_id": "STEERCO-STRATEGY-2026-10-25",
@@ -120,6 +144,16 @@ def create_initial_state() -> dict:
                 "updated_at": "2026-10-25",
                 "url": "https://docs.company.com/steerco/global-strategy-ai-roadmap",
                 "summary": "Prior version of the executive strategy and AI roadmap.",
+                "content": {
+                    "purpose": "October draft of the strategy and AI roadmap, superseded by v4.2.",
+                    "key_points": [
+                        "Same three strategic priorities as the November version.",
+                        "Proposed a Q4 AI pilot budget of 0.9 million US dollars.",
+                    ],
+                    "decisions": ["No funding decisions were final in this draft."],
+                    "risks": ["ML hiring pace flagged as a watch item."],
+                    "next_steps": ["Revise the pilot budget and add a change-management plan for the November SteerCo."],
+                },
             },
             {
                 "document_id": "STEERCO-PEOPLE-2026-10-30",
@@ -130,6 +164,23 @@ def create_initial_state() -> dict:
                 "updated_at": "2026-10-30",
                 "url": "https://docs.company.com/steerco/people-operations-q4",
                 "summary": "Quarterly workforce priorities, hiring outlook, and people operations risks.",
+                "content": {
+                    "purpose": "Reviews workforce priorities and hiring for Q4 2026.",
+                    "key_points": [
+                        "Q4 plan includes 14 open roles: 9 in Engineering, 3 in HR and Operations, and 2 in Finance.",
+                        "Six roles are filled so far; two senior ML engineering roles are the hardest to fill.",
+                        "Voluntary attrition for the trailing twelve months is 8 percent, under the 10 percent target.",
+                    ],
+                    "decisions": [
+                        "Approved a referral bonus increase for senior ML roles.",
+                        "Approved the Global People Ops Summit in London, November 9 to 12, 2026.",
+                    ],
+                    "risks": [
+                        "Senior ML hiring delays could affect the AI pilot timeline.",
+                        "Manager training capacity is limited in December.",
+                    ],
+                    "next_steps": ["Priya Sharma to report hiring progress at the December SteerCo."],
+                },
             },
             {
                 "document_id": "STEERCO-FINANCE-2026-10-28",
@@ -140,6 +191,20 @@ def create_initial_state() -> dict:
                 "updated_at": "2026-10-28",
                 "url": "https://docs.company.com/steerco/operating-plan-q4",
                 "summary": "Current operating plan, budget assumptions, and executive financial decisions.",
+                "content": {
+                    "purpose": "Sets the Q4 2026 operating budget and the assumptions behind it.",
+                    "key_points": [
+                        "Total Q4 operating budget is 18.4 million US dollars, 3 percent above Q3.",
+                        "Engineering is the largest cost center at 9.6 million US dollars, including the AI pilot.",
+                        "Travel and events budget is 0.6 million US dollars; individual trips over 2,500 US dollars need VP review.",
+                    ],
+                    "decisions": [
+                        "Froze discretionary spending growth outside the AI pilot for Q4.",
+                        "Requested every department confirm its cost-center owners by October 30, 2026.",
+                    ],
+                    "risks": ["Engineering's cost-center owner list is still outstanding, which blocks final budget allocation."],
+                    "next_steps": ["Finance Operations to close the Q4 cost-center review once all owner lists are received."],
+                },
             },
         ],
         "calendar_events": [
@@ -266,6 +331,8 @@ def create_initial_state() -> dict:
         ],
         "briefing_history": [],
         "latest_briefing": None,
+        "conversation": [],
+        "recent_documents": [],
         "routing_trace": [],
         "tool_logs": [],
         "last_graph_state": {},
@@ -291,6 +358,35 @@ def bind_state(state: dict) -> Iterator[None]:
         _current_state.reset(token)
 
 
+def format_local_time(time_utc: str, timezone: str) -> str:
+    """Render a UTC ISO timestamp as a readable local time, e.g. 'Mon Nov 2, 9:00 AM EST'."""
+    moment = datetime.fromisoformat(time_utc.replace("Z", "+00:00")).astimezone(ZoneInfo(timezone))
+    return f"{moment.strftime('%a %b')} {moment.day}, {moment.strftime('%I:%M %p').lstrip('0')} {moment.tzname()}"
+
+
+def build_conversation_context(max_turns: int = 6) -> str:
+    """Summarize recent turns so follow-ups like 'this document' can be resolved."""
+    state = get_current_state()
+    turns = state.get("conversation", [])[-max_turns:]
+    lines = [
+        f"- User: {turn['user'][:300]}\n  AdminHelp: {(turn.get('assistant') or '')[:400]}"
+        for turn in turns
+    ]
+    titles = [
+        f"{doc['title']} ({doc['document_id']})"
+        for doc_id in state.get("recent_documents", [])
+        for doc in state["document_catalog"] if doc["document_id"] == doc_id
+    ]
+    conversation = (
+        "RECENT CONVERSATION (oldest first):\n" + "\n".join(lines)
+        if lines else "RECENT CONVERSATION: none yet."
+    )
+    return (
+        f"{conversation}\n"
+        f"MOST RECENTLY DISCUSSED DOCUMENTS (newest last): {', '.join(titles) if titles else 'none'}"
+    )
+
+
 def build_ambient_context() -> str:
     """Build the company context available to each specialist agent."""
     state = get_current_state()
@@ -301,18 +397,34 @@ def build_ambient_context() -> str:
         for key, emp in state["directory"].items()
     ]
     document_lines = [
-        f"- {doc['title']} ({doc['version']}, updated {doc['updated_at']}, source {doc['source']})"
+        f"- {doc['title']} (ID {doc['document_id']}, {doc['version']}, updated {doc['updated_at']}, "
+        f"source {doc['source']})"
         for doc in state["document_catalog"]
     ]
     current_user = state["directory"][state["current_user"]]
-    return (
-        f"CURRENT DATE: {CURRENT_DEMO_DATE}\n"
-        f"CURRENT USER: {current_user['name']} ({current_user['email']})\n"
-        f"ACTIVE EMPLOYEE DIRECTORY ({len(roster_lines)} employees):\n"
-        + "\n".join(roster_lines)
-        + "\n\nCURRENT STEERCO DOCUMENTS:\n"
-        + "\n".join(document_lines)
-        + "\n\nCORPORATE POLICY DEFAULTS:\n"
-        f"- Default Meeting Duration: {state['corporate_policies']['default_meeting_duration_mins']} minutes\n"
-        f"- Travel Budget Review Threshold: ${state['corporate_policies']['flight_hotel_cap_usd']:.0f}"
+    today = date.fromisoformat(CURRENT_DEMO_DATE)
+    upcoming = ", ".join(
+        f"{(today + timedelta(days=offset)).strftime('%a')} {(today + timedelta(days=offset)).isoformat()}"
+        for offset in range(1, 15)
     )
+    policies = state["corporate_policies"]
+    return "\n".join([
+        f"CURRENT DATE: {today.strftime('%A')}, {today.isoformat()} "
+        "(use this, not your training data, whenever 'today' matters)",
+        f"UPCOMING DATES: {upcoming}",
+        f"CURRENT USER: {current_user['name']} ({current_user['email']}), timezone "
+        f"{current_user['timezone']}. Speak times in this timezone unless asked otherwise.",
+        f"ACTIVE EMPLOYEE DIRECTORY ({len(roster_lines)} employees):",
+        *roster_lines,
+        "",
+        "CURRENT STEERCO DOCUMENTS:",
+        *document_lines,
+        "",
+        "CORPORATE POLICY DEFAULTS:",
+        f"- Default Meeting Duration: {policies['default_meeting_duration_mins']} minutes",
+        f"- Travel Budget Review Threshold: ${policies['flight_hotel_cap_usd']:.0f}",
+        "",
+        build_conversation_context(),
+    ])
+
+

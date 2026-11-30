@@ -215,3 +215,61 @@ EMAIL_TASK_TOOLS_SCHEMA = [
         },
     },
 ]
+
+
+def _function(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {"type": "object", "properties": properties, "required": required or []},
+        },
+    }
+
+
+ASSISTANT_TOOLS_SCHEMA = [
+    _function(
+        "lookup_employees",
+        "Looks up people in the company directory by name, role, or department. Pass an empty query for everyone.",
+        {"query": {"type": "string"}},
+    ),
+    _function(
+        "get_calendar",
+        "Returns calendar events for a date with readable local start and end times. Defaults to the current user.",
+        {
+            "date_str": {"type": "string", "description": "YYYY-MM-DD, or 'today' / 'tomorrow'"},
+            "person": {"type": "string", "description": "Optional employee name; omit for the current user"},
+        },
+    ),
+    _function(
+        "get_inbox",
+        "Returns the current user's inbox items and the workspace messages AdminHelp has recorded as sent.",
+        {"only_unread": {"type": "boolean"}},
+    ),
+    _function(
+        "get_tasks_and_follow_ups",
+        "Returns all tasks with overdue / due-today status, plus follow-ups (including missed ones).",
+        {},
+    ),
+    _function(
+        "get_travel_records",
+        "Returns travel itineraries, travel approval requests, known destination offices and contacts, and travel policy.",
+        {},
+    ),
+    _function(
+        "search_steerco_documents",
+        "Searches the SteerCo document catalog by topic and returns the latest matching versions (metadata only).",
+        {"topic": {"type": "string"}},
+        ["topic"],
+    ),
+    _function(
+        "read_steerco_document",
+        (
+            "Reads the full content of a SteerCo document (purpose, key points, decisions, risks, next steps). "
+            "Accepts a document ID, title, or topic. Use this before explaining or summarizing any document."
+        ),
+        {"document": {"type": "string"}},
+        ["document"],
+    ),
+]

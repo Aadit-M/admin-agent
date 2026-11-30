@@ -80,6 +80,15 @@ python -m uvicorn app:app
 
 Open `http://127.0.0.1:8000`. Run the LiveKit worker separately in production with the same environment variables and a process manager.
 
+## How requests are handled
+
+A dispatcher reads each request (with the recent conversation) and plans, in one call, which agents run:
+
+- **Action specialists** run only when you ask for something to be done: the meeting invite agent, travel agent, SteerCo documents agent (find/share), and email and task manager agent (morning briefing).
+- **Workspace assistant** handles everything else. It answers questions about people, calendars, email, tasks, travel and policies using read-only lookups, and it explains documents from their content. It also answers general-knowledge questions, handles small talk, and asks a clarifying question when a request is ambiguous ("What does this document mean?" with no document in context). It says so when it can't do something or has no live data.
+
+When only the assistant runs, its answer is returned directly (two LLM calls in total). The backend keeps the last few turns and recently discussed documents per workspace, so follow-ups like "send it to Priya" or "what changed from the previous version?" resolve correctly. LLM calls time out after 20 seconds and are retried with backoff on rate limits and transient errors. A failing tool is reported back to the agent instead of failing the run, and remaining failures produce plain-language messages.
+
 ## Workspace behavior
 
 Each browser workspace has isolated in-memory demo data. Restarting the backend clears sessions. Calendar invites, travel updates, document shares, briefing inputs, travel packets, and destination-contact outreach are recorded demo actions; no email is delivered externally, and flights or hotels are not booked.

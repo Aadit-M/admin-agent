@@ -15,6 +15,9 @@ DEMO_SCENARIOS = {
     "Find the latest SteerCo roadmap": (
         "Find and share the latest SteerCo report and materials on the global strategy and AI roadmap."
     ),
+    "Explain the AI roadmap": (
+        "What does the latest Global Strategy & AI Roadmap document say, and what changed from the previous version?"
+    ),
     "Prepare my morning briefing": (
         "Prepare my daily morning briefing for today with my schedule, important emails, pending "
         "tasks, missed follow-ups, and action items that need attention."

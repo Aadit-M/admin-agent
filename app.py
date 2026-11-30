@@ -10,7 +10,16 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from openai import OpenAI
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    AuthenticationError,
+    InternalServerError,
+    NotFoundError,
+    OpenAI,
+    PermissionDeniedError,
+    RateLimitError,
+)
 from pydantic import BaseModel, Field
 
 from admin_app.graph import AdminGraphState, build_admin_langgraph
@@ -35,11 +44,33 @@ SESSION_LOCKS: dict[str, RLock] = {}
 SESSIONS_LOCK = Lock()
 
 
+MAX_CONVERSATION_TURNS = 12
+
+
 class WorkflowRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
     model_id: str = "gemini-3.1-flash-lite"
     api_key: str | None = None
     room_name: str | None = None
+    context: str | None = Field(default=None, max_length=2000)
+
+
+def describe_failure(exc: Exception) -> tuple[int, str]:
+    """Translate a workflow failure into a status code and a message a person can act on."""
+    if isinstance(exc, RateLimitError):
+        return 429, (
+            "I'm being rate-limited by the AI service right now. Give me about a minute, then try again."
+        )
+    if isinstance(exc, (AuthenticationError, PermissionDeniedError)):
+        return 502, "The AI service rejected the API key. Check GEMINI_API_KEY in the .env file."
+    if isinstance(exc, NotFoundError):
+        return 502, "The configured AI model wasn't found. Check the model name in the settings."
+    if isinstance(exc, (APIConnectionError, APITimeoutError, InternalServerError)):
+        return 503, "I couldn't reach the AI service. Check the internet connection and try again."
+    return 500, (
+        "Something went wrong on my side while working on that. Please try again; "
+        f"the server log has the details ({type(exc).__name__})."
+    )
 
 
 def get_session_lock(session_id: str) -> RLock:
@@ -126,8 +157,13 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
         state["tool_logs"] = []
         state["last_graph_state"] = {}
         state["final_summary"] = None
+        user_request = prompt
+        if request.context and request.context.strip():
+            user_request = f"{prompt}\n\n(Context from the conversation: {request.context.strip()})"
         initial_state: AdminGraphState = {
-            "user_request": prompt,
+            "user_request": user_request,
+            "resolved_request": "",
+            "plan": [],
             "ambient_context": "",
             "completed_agents": [],
             "agent_reports": [],
@@ -142,11 +178,19 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
                 telemetry = None
                 if request.room_name:
                     room_name = request.room_name
-                    telemetry = lambda packet: publish_telemetry(room_name, packet)
+
+                    def telemetry(packet: dict) -> None:
+                        try:
+                            publish_telemetry(room_name, packet)
+                        except Exception:  # Live progress updates must never fail the workflow.
+                            logger.warning("Could not publish telemetry to %s", room_name, exc_info=True)
                 graph = build_admin_langgraph(
                     OpenAI(
                         api_key=api_key,
                         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+                        # Fail fast on a hung call; create_completion retries it with backoff.
+                        timeout=20.0,
+                        max_retries=0,
                     ),
                     request.model_id,
                     emit_telemetry=telemetry,
@@ -155,6 +199,9 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
                     for node_update in event.values():
                         state["last_graph_state"].update(node_update)
                 state["final_summary"] = state["last_graph_state"].get("final_summary")
+                conversation = state.setdefault("conversation", [])
+                conversation.append({"user": prompt, "assistant": state["final_summary"] or ""})
+                del conversation[:-MAX_CONVERSATION_TURNS]
                 return {
                     "summary": state["final_summary"],
                     "routing_trace": state["routing_trace"],
@@ -162,10 +209,8 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
                 }
         except Exception as exc:
             logger.exception("Workflow execution failed for session %s", session_id)
-            raise HTTPException(
-                status_code=502,
-                detail=f"Workflow execution failed ({type(exc).__name__}). Check the server logs for details.",
-            ) from exc
+            status_code, detail = describe_failure(exc)
+            raise HTTPException(status_code=status_code, detail=detail) from exc
 
 
 if FRONTEND_DIST.is_dir():
