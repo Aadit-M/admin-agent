@@ -9,11 +9,13 @@ from openai import (
     APIConnectionError,
     APITimeoutError,
     InternalServerError,
+    NotFoundError,
     OpenAI,
     RateLimitError,
 )
 from langgraph.graph import END, START, StateGraph
 
+from .config import fallback_model
 from .schemas import (
     ASSISTANT_TOOLS_SCHEMA,
     EMAIL_TASK_TOOLS_SCHEMA,
@@ -61,11 +63,19 @@ You are AdminHelp, a sharp, discreet human executive assistant speaking through 
 Write exclusively for the ear. Use natural contractions, conversational transitions, and varied pacing.
 Never use markdown, bullets, numbered lists, headings, URLs, asterisks, or raw timestamps. Say times
 naturally, such as "three thirty this afternoon," rather than "15:30 IST."
+Say dates unambiguously: always give a year in full ("November 2026", never "November twenty-six"),
+and don't read a month and year so that it sounds like a day of the month.
 
 Answer the question that was actually asked, first and directly. Synthesize instead of dumping
 information. Mention no more than two or three items unless the user explicitly asks for every
 detail. Keep standard responses to one to three spoken sentences and offer to go deeper rather than
 front-loading details. Don't volunteer unrelated items the user didn't ask about.
+
+You are speaking to the current user, so call them "you"; never refer to them by name as if they were
+someone else. Offering a follow-up is optional. Only offer things AdminHelp can really do: schedule a
+new meeting, plan a business trip, find, share, or explain SteerCo documents, prepare a briefing, or
+look up workspace information. It cannot draft or send replies, block focus time, set reminders, edit
+or cancel records, or make real bookings.
 """
 
 GROUNDING_RULES = """
@@ -153,19 +163,44 @@ def _retry_after_seconds(exc: Exception) -> float | None:
 
 
 def create_completion(client: OpenAI, sleep: Callable[[float], None] = time.sleep, **kwargs):
-    """Call the chat API, waiting and retrying on rate limits and transient server errors."""
+    """Call the chat API, switching between the primary and backup model when a call fails."""
+    models = list(dict.fromkeys((kwargs["model"], fallback_model())))
     attempts = len(RETRY_DELAYS_SECONDS) + 1
-    for attempt in range(attempts):
+    attempt = 0
+    model = models[0]
+    while True:
+        started_at = time.perf_counter()
         try:
-            return client.chat.completions.create(**kwargs)
-        except RETRYABLE_ERRORS as exc:
-            if attempt == attempts - 1:
-                raise
-            delays = RETRY_DELAYS_SECONDS if isinstance(exc, RateLimitError) else SERVER_ERROR_RETRY_DELAYS_SECONDS
-            delay = min(_retry_after_seconds(exc) or delays[attempt], 30)
-            logger.warning("LLM call failed with %s; retrying in %.0fs", type(exc).__name__, delay)
+            response = client.chat.completions.create(**{**kwargs, "model": model})
+            logger.info("LLM call to %s took %.1fs", model, time.perf_counter() - started_at)
+            return response
+        except (*RETRYABLE_ERRORS, NotFoundError) as exc:
+            attempt += 1
+            other = next((name for name in models if name != model), None)
+            if isinstance(exc, NotFoundError):
+                # A retired or mistyped model never recovers; stop trying it.
+                models.remove(model)
+                if not other or attempt >= attempts:
+                    raise
+                next_model, delay = other, 0.5
+            else:
+                if attempt >= attempts:
+                    raise
+                next_model = other or model
+                if attempt == 1 and other:
+                    delay = 0.5  # The backup model hasn't failed yet, so try it right away.
+                else:
+                    delays = (
+                        RETRY_DELAYS_SECONDS if isinstance(exc, RateLimitError)
+                        else SERVER_ERROR_RETRY_DELAYS_SECONDS
+                    )
+                    delay = min(_retry_after_seconds(exc) or delays[attempt - 1], 30)
+            logger.warning(
+                "LLM call to %s failed with %s after %.1fs; trying %s in %.1fs",
+                model, type(exc).__name__, time.perf_counter() - started_at, next_model, delay,
+            )
+            model = next_model
             sleep(delay)
-    raise RuntimeError("unreachable")
 
 
 def _first_message(response):

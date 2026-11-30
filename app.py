@@ -22,6 +22,7 @@ from openai import (
 )
 from pydantic import BaseModel, Field
 
+from admin_app.config import llm_timeout_seconds, primary_model
 from admin_app.graph import AdminGraphState, build_admin_langgraph
 from admin_app.livekit_support import (
     create_room_token,
@@ -49,7 +50,7 @@ MAX_CONVERSATION_TURNS = 12
 
 class WorkflowRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
-    model_id: str = "gemini-3.1-flash-lite"
+    model_id: str | None = None
     api_key: str | None = None
     room_name: str | None = None
     context: str | None = Field(default=None, max_length=2000)
@@ -188,11 +189,11 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
                     OpenAI(
                         api_key=api_key,
                         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-                        # Fail fast on a hung call; create_completion retries it with backoff.
-                        timeout=20.0,
+                        # Fail fast on a hung call; create_completion retries on the backup model.
+                        timeout=llm_timeout_seconds(),
                         max_retries=0,
                     ),
-                    request.model_id,
+                    request.model_id or primary_model(),
                     emit_telemetry=telemetry,
                 )
                 for event in graph.stream(initial_state):

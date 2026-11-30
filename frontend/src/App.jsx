@@ -318,7 +318,6 @@ function App() {
         method: "POST",
         body: JSON.stringify({
           prompt: message,
-          model_id: "gemini-3.1-flash-lite",
           ...(room && connection === "connected" ? { room_name: room.name } : {}),
         }),
       });

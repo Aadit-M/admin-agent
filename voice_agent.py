@@ -8,16 +8,17 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 from livekit import agents
-from livekit.agents import Agent, AgentServer, AgentSession, RunContext, function_tool
+from livekit.agents import Agent, AgentServer, AgentSession, RunContext, function_tool, llm
 from livekit.plugins import deepgram, google
 
+from admin_app.config import fallback_model, llm_timeout_seconds, primary_model
 from admin_app.graph import VOICE_ASSISTANT_PROMPT
 from admin_app.livekit_support import AGENT_NAME
 
 
 load_dotenv()
 BACKEND_URL = os.environ.get("ADMINHELP_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
-VOICE_MODEL = os.environ.get("VOICE_GEMINI_MODEL", "gemini-3.1-flash-lite")
+VOICE_MODEL = os.environ.get("VOICE_GEMINI_MODEL", "").strip() or primary_model()
 
 
 def workflow_intent(request: str) -> str:
@@ -133,10 +134,10 @@ class AdminHelpAssistant(Agent):
             conversation_context: Optional. What words like "this document", "that meeting", or "it"
                 refer to from earlier in the conversation. Leave empty if nothing needs resolving.
         """
-        await context.session.say(build_workflow_acknowledgement(request))
+        # Not awaited: awaiting would hold the work until the line finishes playing.
+        context.session.say(build_workflow_acknowledgement(request))
         payload = {
             "prompt": request,
-            "model_id": "gemini-3.1-flash-lite",
             "room_name": self.room_name,
         }
         if conversation_context.strip():
@@ -162,6 +163,17 @@ class AdminHelpAssistant(Agent):
         return summary
 
 
+def build_voice_llm() -> llm.LLM:
+    """The voice model, with the backup model taking over if it errors or stalls."""
+    models = [
+        google.LLM(model=name, api_key=os.environ.get("GEMINI_API_KEY", ""), temperature=0.3)
+        for name in dict.fromkeys((VOICE_MODEL, fallback_model()))
+    ]
+    if len(models) == 1:
+        return models[0]
+    return llm.FallbackAdapter(models, attempt_timeout=llm_timeout_seconds())
+
+
 server = AgentServer()
 
 
@@ -169,11 +181,7 @@ server = AgentServer()
 async def adminhelp_voice(ctx: agents.JobContext) -> None:
     session = AgentSession(
         stt=deepgram.STT(model="nova-3", language="en"),
-        llm=google.LLM(
-            model=VOICE_MODEL,
-            api_key=os.environ.get("GEMINI_API_KEY", ""),
-            temperature=0.3,
-        ),
+        llm=build_voice_llm(),
         tts=deepgram.TTS(model="aura-2-andromeda-en"),
     )
     room_name = ctx.room.name

@@ -1,10 +1,12 @@
+import asyncio
 import json
+import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
-from openai import RateLimitError
+from openai import InternalServerError, NotFoundError, RateLimitError
 
 from admin_app.graph import (
     ASSISTANT_AGENT,
@@ -15,6 +17,7 @@ from admin_app.graph import (
 )
 from admin_app.state import bind_state, build_conversation_context, create_initial_state
 from admin_app.tools import get_calendar, lookup_employees, read_steerco_document
+from voice_agent import AdminHelpAssistant
 
 
 def text_response(content):
@@ -85,6 +88,55 @@ class RetryTests(unittest.TestCase):
         client.chat.completions.create.side_effect = rate_limited
         with self.assertRaises(RateLimitError):
             create_completion(client, sleep=lambda _: None, model="m", messages=[])
+
+
+class FallbackTests(unittest.TestCase):
+    @staticmethod
+    def status_error(error_class, status):
+        response = httpx.Response(status, request=httpx.Request("POST", "https://example.test"))
+        return error_class("failed", response=response, body=None)
+
+    def run_calls(self, *outcomes):
+        client = Mock()
+        client.chat.completions.create.side_effect = list(outcomes)
+        sleeps = []
+        with patch.dict(os.environ, {"GEMINI_FALLBACK_MODEL": "backup"}):
+            create_completion(client, sleep=sleeps.append, model="main", messages=[])
+        return [call.kwargs["model"] for call in client.chat.completions.create.call_args_list], sleeps
+
+    def test_server_error_moves_to_backup_model_quickly(self):
+        models, sleeps = self.run_calls(self.status_error(InternalServerError, 503), text_response("ok"))
+        self.assertEqual(models, ["main", "backup"])
+        self.assertEqual(sleeps, [0.5])
+
+    def test_repeated_failures_alternate_between_models(self):
+        error = self.status_error(InternalServerError, 503)
+        models, _ = self.run_calls(error, error, error, text_response("ok"))
+        self.assertEqual(models, ["main", "backup", "main", "backup"])
+
+    def test_missing_model_is_not_tried_again(self):
+        models, _ = self.run_calls(
+            self.status_error(NotFoundError, 404),
+            self.status_error(InternalServerError, 503),
+            text_response("ok"),
+        )
+        self.assertEqual(models, ["main", "backup", "backup"])
+
+
+class VoiceAcknowledgementTests(unittest.IsolatedAsyncioTestCase):
+    async def test_workspace_request_does_not_wait_for_the_spoken_acknowledgement(self):
+        never_finishes = asyncio.get_running_loop().create_future()
+        context = SimpleNamespace(session=SimpleNamespace(say=Mock(return_value=never_finishes)))
+        reply = httpx.Response(200, json={"summary": "Done."})
+        assistant = AdminHelpAssistant("adminhelp-session-1")
+
+        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=reply)):
+            result = await asyncio.wait_for(
+                assistant.run_workspace_workflow(context, "What's on my calendar?"), timeout=5
+            )
+
+        self.assertEqual(result, "Done.")
+        context.session.say.assert_called_once()
 
 
 class GraphTests(unittest.TestCase):
