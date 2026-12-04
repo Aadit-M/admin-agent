@@ -8,7 +8,7 @@ from uuid import uuid4
 from livekit import api
 
 
-AGENT_NAME = "adminhelp-voice"
+AGENT_NAME = "aria-voice"
 
 
 def _server_api_url(url: str) -> str:
@@ -32,12 +32,12 @@ def livekit_configuration() -> tuple[str, str, str]:
 
 
 def create_room_token(session_id: str, url: str, api_key: str, api_secret: str) -> dict:
-    room_name = f"adminhelp-{session_id}-{uuid4().hex[:10]}"
+    room_name = f"aria-{session_id}-{uuid4().hex[:10]}"
     identity = f"web-{session_id[:8]}"
     token = (
         api.AccessToken(api_key, api_secret)
         .with_identity(identity)
-        .with_name("AdminHelp")
+        .with_name("ARIA")
         .with_grants(api.VideoGrants(
             room_join=True,
             room=room_name,

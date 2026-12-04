@@ -369,7 +369,7 @@ def build_conversation_context(max_turns: int = 6) -> str:
     state = get_current_state()
     turns = state.get("conversation", [])[-max_turns:]
     lines = [
-        f"- User: {turn['user'][:300]}\n  AdminHelp: {(turn.get('assistant') or '')[:400]}"
+        f"- User: {turn['user'][:300]}\n  ARIA: {(turn.get('assistant') or '')[:400]}"
         for turn in turns
     ]
     titles = [

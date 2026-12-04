@@ -59,7 +59,7 @@ SPECIALIST_AGENTS = {
 }
 
 SPOKEN_STYLE = """
-You are AdminHelp, a sharp, discreet human executive assistant speaking through a voice interface.
+You are ARIA, a sharp, discreet human executive assistant speaking through a voice interface.
 Write exclusively for the ear. Use natural contractions, conversational transitions, and varied pacing.
 Never use markdown, bullets, numbered lists, headings, URLs, asterisks, or raw timestamps. Say times
 naturally, such as "three thirty this afternoon," rather than "15:30 IST."
@@ -72,7 +72,7 @@ detail. Keep standard responses to one to three spoken sentences and offer to go
 front-loading details. Don't volunteer unrelated items the user didn't ask about.
 
 You are speaking to the current user, so call them "you"; never refer to them by name as if they were
-someone else. Offering a follow-up is optional. Only offer things AdminHelp can really do: schedule a
+someone else. Offering a follow-up is optional. Only offer things ARIA can really do: schedule a
 new meeting, plan a business trip, find, share, or explain SteerCo documents, prepare a briefing, or
 look up workspace information. It cannot draft or send replies, block focus time, set reminders, edit
 or cancel records, or make real bookings.
@@ -409,7 +409,7 @@ def build_admin_langgraph(
 
         if not plan:
             router_prompt = f"""
-You are the dispatcher for AdminHelp, an executive assistant. Decide which specialists must run to
+You are the dispatcher for ARIA, an executive assistant. Decide which specialists must run to
 fully handle the user's latest request, in execution order. Available specialists:
 {json.dumps(SPECIALIST_AGENTS, indent=2)}
 
@@ -424,8 +424,8 @@ Routing rules:
   - prepare a morning/daily briefing or full inbox triage -> email_task_manager_agent
 - Everything else goes to workspace_assistant_agent: questions and lookups ("what's on my calendar",
   "who is Priya", "any unread emails", "what's the travel policy"), explaining or summarizing what a
-  document says, general-knowledge questions, small talk and greetings, questions about what AdminHelp
-  can do, requests AdminHelp cannot perform (expenses, invoices, real bookings), and anything
+  document says, general-knowledge questions, small talk and greetings, questions about what ARIA
+  can do, requests ARIA cannot perform (expenses, invoices, real bookings), and anything
   ambiguous that needs a clarifying question.
 - A request may need several specialists; never skip a clearly relevant one and never list one twice.
   When trip planning is combined with meetings with destination contacts, put travel_agent first.

@@ -17,7 +17,7 @@ from admin_app.graph import (
 )
 from admin_app.state import bind_state, build_conversation_context, create_initial_state
 from admin_app.tools import get_calendar, lookup_employees, read_steerco_document
-from voice_agent import AdminHelpAssistant
+from voice_agent import ARIAAssistant
 
 
 def text_response(content):
@@ -128,7 +128,7 @@ class VoiceAcknowledgementTests(unittest.IsolatedAsyncioTestCase):
         never_finishes = asyncio.get_running_loop().create_future()
         context = SimpleNamespace(session=SimpleNamespace(say=Mock(return_value=never_finishes)))
         reply = httpx.Response(200, json={"summary": "Done."})
-        assistant = AdminHelpAssistant("adminhelp-session-1")
+        assistant = ARIAAssistant("aria-session-1")
 
         with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=reply)):
             result = await asyncio.wait_for(

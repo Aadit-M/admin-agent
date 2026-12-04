@@ -173,7 +173,7 @@ function EmailRecord({ email, label = "SAMPLE EMAIL" }) {
   return (
     <div className="email-record">
       <div className="email-record-label">{label} · WORKSPACE RECORD</div>
-      <div className="email-field"><span>FROM</span><strong>{email.from || email.sender || "AdminHelp"}</strong></div>
+      <div className="email-field"><span>FROM</span><strong>{email.from || email.sender || "ARIA"}</strong></div>
       <div className="email-field"><span>TO</span><strong>{recipients || "Not specified"}</strong></div>
       <div className="email-field"><span>SUBJECT</span><strong>{email.subject}</strong></div>
       {email.local_time_breakdown && <div className="email-field"><span>LOCAL TIME</span><strong>{email.local_time_breakdown}</strong></div>}

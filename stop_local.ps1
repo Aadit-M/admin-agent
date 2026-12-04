@@ -21,5 +21,5 @@ foreach ($id in ($ids | Sort-Object -Descending)) {
     Stop-Process -Id $id -Force
 }
 
-docker stop adminhelp-livekit | Out-Null
-Write-Host "AdminHelp services stopped."
+docker stop aria-livekit | Out-Null
+Write-Host "ARIA services stopped."

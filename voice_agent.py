@@ -1,4 +1,4 @@
-"""LiveKit voice worker for the AdminHelp ambient assistant."""
+"""LiveKit voice worker for the ARIA ambient assistant."""
 
 import asyncio
 import json
@@ -17,7 +17,7 @@ from admin_app.livekit_support import AGENT_NAME
 
 
 load_dotenv()
-BACKEND_URL = os.environ.get("ADMINHELP_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
+BACKEND_URL = os.environ.get("ARIA_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 VOICE_MODEL = os.environ.get("VOICE_GEMINI_MODEL", "").strip() or primary_model()
 
 
@@ -115,10 +115,10 @@ def compact_caption_text(item: Any) -> str:
     ).strip()
 
 
-class AdminHelpAssistant(Agent):
+class ARIAAssistant(Agent):
     def __init__(self, room_name: str) -> None:
         self.room_name = room_name
-        self.session_id = room_name.removeprefix("adminhelp-")[:36]
+        self.session_id = room_name.removeprefix("aria-")[:36]
         super().__init__(instructions=VOICE_ASSISTANT_PROMPT)
 
     @function_tool()
@@ -178,16 +178,16 @@ server = AgentServer()
 
 
 @server.rtc_session(agent_name=AGENT_NAME)
-async def adminhelp_voice(ctx: agents.JobContext) -> None:
+async def aria_voice(ctx: agents.JobContext) -> None:
     session = AgentSession(
         stt=deepgram.STT(model="nova-3", language="en"),
         llm=build_voice_llm(),
         tts=deepgram.TTS(model="aura-2-andromeda-en"),
     )
     room_name = ctx.room.name
-    if not room_name.startswith("adminhelp-"):
+    if not room_name.startswith("aria-"):
         raise ValueError("The voice agent received an invalid workspace room.")
-    assistant = AdminHelpAssistant(room_name)
+    assistant = ARIAAssistant(room_name)
 
     async def publish(topic: str, packet: dict) -> None:
         payload = json.dumps(packet, separators=(",", ":")).encode("utf-8")

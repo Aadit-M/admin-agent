@@ -244,7 +244,7 @@ ASSISTANT_TOOLS_SCHEMA = [
     ),
     _function(
         "get_inbox",
-        "Returns the current user's inbox items and the workspace messages AdminHelp has recorded as sent.",
+        "Returns the current user's inbox items and the workspace messages ARIA has recorded as sent.",
         {"only_unread": {"type": "boolean"}},
     ),
     _function(

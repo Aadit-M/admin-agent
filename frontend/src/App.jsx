@@ -13,7 +13,7 @@ async function api(path, options = {}) {
       headers: { "Content-Type": "application/json", ...options.headers },
     });
   } catch {
-    throw new Error("I can't reach the AdminHelp server. Check that the backend is running.");
+    throw new Error("I can't reach the ARIA server. Check that the backend is running.");
   }
   let payload = {};
   try {
@@ -31,7 +31,7 @@ async function api(path, options = {}) {
 function getOrCreateSessionId() {
   if (!sessionInitialization) {
     sessionInitialization = (async () => {
-      let id = localStorage.getItem("adminhelp-session-id");
+      let id = localStorage.getItem("aria-session-id");
       if (id) {
         try {
           await api(`/api/session/${id}/state`);
@@ -42,7 +42,7 @@ function getOrCreateSessionId() {
       if (!id) {
         const created = await api("/api/session", { method: "POST" });
         id = created.session_id;
-        localStorage.setItem("adminhelp-session-id", id);
+        localStorage.setItem("aria-session-id", id);
       }
       return id;
     })().catch((requestError) => {
@@ -377,7 +377,7 @@ function App() {
   return (
     <main className={`ambient-canvas state-${active} ${telemetry ? "has-telemetry" : ""}`} style={{ "--energy": amplitude }}>
       <header className="ambient-header">
-        <div className="wordmark"><span className="wordmark-orbit" /> ADMINHELP</div>
+        <div className="wordmark"><span className="wordmark-orbit" /> ARIA</div>
         <div className="header-controls">
           <WorkspaceMenu
             open={menuOpen}

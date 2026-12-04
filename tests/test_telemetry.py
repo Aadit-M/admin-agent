@@ -45,7 +45,7 @@ class TelemetryTests(unittest.TestCase):
             "test-livekit-api-secret-000000000000000000000000",
         )
 
-        self.assertTrue(token["room_name"].startswith("adminhelp-session-123-"))
+        self.assertTrue(token["room_name"].startswith("aria-session-123-"))
         self.assertTrue(token["token"])
 
     def test_server_api_url_uses_http_for_websocket_configuration(self):

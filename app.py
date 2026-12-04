@@ -38,7 +38,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="AdminHelp Operations Intelligence", version="2.0.0")
+app = FastAPI(title="ARIA Operations Intelligence", version="2.0.0")
 FRONTEND_DIST = Path(__file__).parent / "frontend" / "dist"
 SESSION_STATES: dict[str, dict] = {}
 SESSION_LOCKS: dict[str, RLock] = {}
@@ -148,7 +148,7 @@ def run_workflow(session_id: str, request: WorkflowRequest) -> dict:
     api_key = request.api_key or os.environ.get("GEMINI_API_KEY", "")
     if not api_key:
         raise HTTPException(status_code=400, detail="Configure GEMINI_API_KEY.")
-    expected_room_prefix = f"adminhelp-{session_id}-"
+    expected_room_prefix = f"aria-{session_id}-"
     if request.room_name and not request.room_name.startswith(expected_room_prefix):
         raise HTTPException(status_code=400, detail="The voice room does not match this workspace.")
 

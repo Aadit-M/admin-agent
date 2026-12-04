@@ -162,7 +162,7 @@ def send_calendar_email_invite(
     email_payload = {
         "email_id": f"MSG-{uuid.uuid4().hex[:6].upper()}",
         "category": "MEETING",
-        "from": "AdminHelp Meeting Agent",
+        "from": "ARIA Meeting Agent",
         "to": attendee_emails,
         "subject": f"Calendar Invite: {subject}",
         "sent_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -256,7 +256,7 @@ def prepare_travel_itinerary(
     state["sent_emails"].append({
         "email_id": f"MSG-{uuid.uuid4().hex[:6].upper()}",
         "category": "TRAVEL",
-        "from": "AdminHelp Travel Agent",
+        "from": "ARIA Travel Agent",
         "to": [traveler["email"]],
         "subject": f"Draft itinerary ready: {itinerary['destination']} ({departure_date}–{return_date})",
         "sent_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -607,7 +607,7 @@ def get_calendar(date_str: str = CURRENT_DEMO_DATE, person: str = "") -> dict:
 
 
 def get_inbox(only_unread: bool = False) -> dict:
-    """Return the user's inbox items and the messages AdminHelp has recorded as sent."""
+    """Return the user's inbox items and the messages ARIA has recorded as sent."""
     state = get_current_state()
     inbox = [
         email for email in state["important_emails"]
@@ -619,8 +619,8 @@ def get_inbox(only_unread: bool = False) -> dict:
     ]
     return {
         "inbox": inbox,
-        "sent_by_adminhelp": sent,
-        "note": "These are workspace records; AdminHelp does not deliver email externally.",
+        "sent_by_aria": sent,
+        "note": "These are workspace records; ARIA does not deliver email externally.",
     }
 
 
@@ -653,7 +653,7 @@ def get_travel_records() -> dict:
             for value in state["travel_contacts"].values()
         ],
         "policies": state["corporate_policies"],
-        "note": "Itineraries are drafts; AdminHelp does not book flights or hotels.",
+        "note": "Itineraries are drafts; ARIA does not book flights or hotels.",
     }
 
 

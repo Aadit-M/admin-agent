@@ -16,7 +16,7 @@ if (-not $secret) {
     throw "LIVEKIT_API_SECRET is empty in .env."
 }
 
-$containerName = "adminhelp-livekit"
+$containerName = "aria-livekit"
 $container = docker ps -a --filter "name=^/$containerName$" --format "{{.Names}}"
 $needsCreate = -not $container
 if (-not $needsCreate) {
@@ -29,7 +29,7 @@ if (-not $needsCreate) {
 }
 
 if ($needsCreate) {
-    $envFile = Join-Path $env:TEMP "adminhelp-livekit.env"
+    $envFile = Join-Path $env:TEMP "aria-livekit.env"
     try {
         Set-Content -LiteralPath $envFile -Value ("LIVEKIT_KEYS=devkey: " + $secret) -NoNewline
         docker run -d --name $containerName --env-file $envFile `
@@ -58,7 +58,7 @@ function Assert-PortFreeOrOurs($port) {
 Assert-PortFreeOrOurs 8000
 Assert-PortFreeOrOurs 5173
 
-$logDir = Join-Path $env:TEMP "adminhelp"
+$logDir = Join-Path $env:TEMP "aria"
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 $python = Join-Path $root "venv\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $python)) {
@@ -102,5 +102,5 @@ if ($frontendResponse.StatusCode -ne 200) {
     throw "The frontend did not become ready."
 }
 
-Write-Host "AdminHelp is running at http://localhost:5173/"
+Write-Host "ARIA is running at http://localhost:5173/"
 Write-Host "LiveKit uses fixed localhost WebRTC addressing; no Wi-Fi IP is required."

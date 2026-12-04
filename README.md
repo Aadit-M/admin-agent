@@ -1,6 +1,6 @@
-# AdminHelp
+# ARIA
 
-AdminHelp is a voice-first administrative assistant. A React ambient canvas connects to LiveKit; a Python LiveKit Agents worker uses Deepgram for speech recognition and synthesis, Gemini for conversation, and the FastAPI/LangGraph workspace for meetings, travel, document retrieval, and briefings.
+ARIA (Administrative Reasoning and Intelligent automation) is a voice-first administrative assistant. A React ambient canvas connects to LiveKit; a Python LiveKit Agents worker uses Deepgram for speech recognition and synthesis, Gemini for conversation, and the FastAPI/LangGraph workspace for meetings, travel, document retrieval, and briefings.
 
 ## Requirements
 
@@ -48,7 +48,7 @@ depend on a changing Wi-Fi IP. Start Docker Desktop, then run:
 .\start_local.ps1
 ```
 
-The script creates `adminhelp-livekit` once, reuses it on later runs, reads
+The script creates `aria-livekit` once, reuses it on later runs, reads
 `LIVEKIT_API_SECRET` without modifying `.env`, and starts LiveKit, FastAPI, the
 voice worker, and Vite. It publishes signaling on port `7880`, WebRTC TCP on
 `7881`, and WebRTC UDP on `7882`.
