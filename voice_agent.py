@@ -3,7 +3,7 @@
 import asyncio
 import json
 import os
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 from dotenv import load_dotenv
@@ -19,6 +19,9 @@ from admin_app.livekit_support import AGENT_NAME
 load_dotenv()
 BACKEND_URL = os.environ.get("ARIA_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 VOICE_MODEL = os.environ.get("VOICE_GEMINI_MODEL", "").strip() or primary_model()
+# The LiveKit Gemini plugin uses API v1, which has no "-latest" aliases, so the voice worker may need
+# a different backup from the backend's.
+VOICE_FALLBACK_MODEL = os.environ.get("VOICE_GEMINI_FALLBACK_MODEL", "").strip() or fallback_model()
 
 
 def workflow_intent(request: str) -> str:
@@ -116,9 +119,10 @@ def compact_caption_text(item: Any) -> str:
 
 
 class ARIAAssistant(Agent):
-    def __init__(self, room_name: str) -> None:
+    def __init__(self, room_name: str, show_caption: Callable[[str], None] | None = None) -> None:
         self.room_name = room_name
         self.session_id = room_name.removeprefix("aria-")[:36]
+        self.show_caption = show_caption
         super().__init__(instructions=VOICE_ASSISTANT_PROMPT)
 
     @function_tool()
@@ -135,7 +139,14 @@ class ARIAAssistant(Agent):
                 refer to from earlier in the conversation. Leave empty if nothing needs resolving.
         """
         # Not awaited: awaiting would hold the work until the line finishes playing.
-        context.session.say(build_workflow_acknowledgement(request))
+        # Kept out of the chat history: seeing its own "I'm checking..." line between the tool call
+        # and the result makes the model think the work is still pending and call the tool again.
+        acknowledgement = build_workflow_acknowledgement(request)
+        spoken = context.session.say(acknowledgement, add_to_chat_ctx=False)
+        if self.show_caption:
+            # Out of the history, the line no longer raises conversation_item_added, so caption it
+            # here, when it finishes playing, as before.
+            spoken.add_done_callback(lambda _: self.show_caption(acknowledgement))
         payload = {
             "prompt": request,
             "room_name": self.room_name,
@@ -167,7 +178,7 @@ def build_voice_llm() -> llm.LLM:
     """The voice model, with the backup model taking over if it errors or stalls."""
     models = [
         google.LLM(model=name, api_key=os.environ.get("GEMINI_API_KEY", ""), temperature=0.3)
-        for name in dict.fromkeys((VOICE_MODEL, fallback_model()))
+        for name in dict.fromkeys((VOICE_MODEL, VOICE_FALLBACK_MODEL))
     ]
     if len(models) == 1:
         return models[0]
@@ -187,7 +198,6 @@ async def aria_voice(ctx: agents.JobContext) -> None:
     room_name = ctx.room.name
     if not room_name.startswith("aria-"):
         raise ValueError("The voice agent received an invalid workspace room.")
-    assistant = ARIAAssistant(room_name)
 
     async def publish(topic: str, packet: dict) -> None:
         payload = json.dumps(packet, separators=(",", ":")).encode("utf-8")
@@ -233,11 +243,12 @@ async def aria_voice(ctx: agents.JobContext) -> None:
         if getattr(item, "role", "") == "assistant":
             text = compact_caption_text(item)
             if text:
-                asyncio.create_task(publish(
-                    "voice_captions",
-                    {"speaker": "assistant", "text": text},
-                ))
+                show_assistant_caption(text)
 
+    def show_assistant_caption(text: str) -> None:
+        asyncio.create_task(publish("voice_captions", {"speaker": "assistant", "text": text}))
+
+    assistant = ARIAAssistant(room_name, show_caption=show_assistant_caption)
     await session.start(room=ctx.room, agent=assistant)
     await session.generate_reply(
         instructions="Greet the user briefly and offer your assistance."

@@ -4,7 +4,7 @@ import os
 
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
-DEFAULT_FALLBACK_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_FALLBACK_MODEL = "gemini-flash-lite-latest"
 DEFAULT_TIMEOUT_SECONDS = 10.0
 
 

@@ -137,6 +137,22 @@ class VoiceAcknowledgementTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "Done.")
         context.session.say.assert_called_once()
+        # In the chat history, the acknowledgement makes the model repeat the tool call.
+        self.assertIs(context.session.say.call_args.kwargs.get("add_to_chat_ctx"), False)
+
+    async def test_acknowledgement_is_captioned_once_it_finishes_playing(self):
+        playing = asyncio.get_running_loop().create_future()
+        context = SimpleNamespace(session=SimpleNamespace(say=Mock(return_value=playing)))
+        captions = []
+        assistant = ARIAAssistant("aria-session-1", show_caption=captions.append)
+
+        with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=httpx.Response(200, json={"summary": "Done."}))):
+            await assistant.run_workspace_workflow(context, "Schedule a meeting with Bob")
+        self.assertEqual(captions, [])
+
+        playing.set_result(None)
+        await asyncio.sleep(0)
+        self.assertEqual(captions, [context.session.say.call_args.args[0]])
 
 
 class GraphTests(unittest.TestCase):
